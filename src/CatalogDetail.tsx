@@ -65,7 +65,9 @@ function CatalogRecord({ resource, row }: { resource: CatalogResource; row: Enti
     fields.push({ key: 'artist', label: 'Исполнитель', children: artist.data?.name || (artist.isFetching ? 'Загрузка…' : '—') });
     if (resource === 'albums') fields.push({ key: 'release_date', label: 'Дата выхода', children: String(row.release_date || '—') });
     else fields.push(
-      { key: 'album', label: 'Альбом', children: album.data?.name || (album.isFetching ? 'Загрузка…' : '—') },
+      { key: 'album', label: 'Альбом', children: row.album_name || album.data?.name || (album.isFetching ? 'Загрузка…' : '—') },
+      { key: 'release_year', label: 'Год выпуска', children: row.release_year ?? '—' },
+      { key: 'live', label: 'Концертная запись', children: row.live ? 'Да' : 'Нет' },
       { key: 'audio_status', label: 'Статус аудио', children: <Status value={row.audio_status} /> },
       { key: 'duration_seconds', label: 'Длительность, секунды', children: String(row.duration_seconds ?? '—') },
     );

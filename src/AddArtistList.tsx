@@ -30,7 +30,7 @@ export function AddArtistList() {
     let added = 0;
     for (const [index, entry] of parsed.entries.entries()) {
       try {
-        await save('/artists', 'POST', { ...entry.body, tags: selectedTags });
+        await save('/artists', 'POST', { ...entry.body, tags: selectedTags, include_existing: true });
         added++;
       } catch (error) {
         failures.push({ input: entry.original, message: error instanceof Error ? error.message : 'Не удалось создать запись.' });
@@ -43,7 +43,7 @@ export function AddArtistList() {
     setProgress(null);
     if (!failures.length) {
       close();
-      void message.success(`Добавлено исполнителей: ${added}`);
+      void message.success(`Добавлено или включено в квиз: ${added}`);
     } else {
       setCreated(added);
       setErrors(failures);
@@ -60,8 +60,8 @@ export function AddArtistList() {
         Разделяйте записи новой строкой, запятой, точкой с запятой, вертикальной чертой или табуляцией.
         В именах запятые и точки с запятой считаются разделителями.</Typography.Paragraph>
       <Typography.Paragraph type="secondary">Поддерживаются ссылки на страницы /@имя и /channel/UC…; ссылки на отдельные видео не подходят.
-        Добавление создаёт записи в каталоге; парсинг запускается отдельно.</Typography.Paragraph>
-      {created > 0 && <Alert type="success" showIcon title={`Добавлено исполнителей: ${created}`} description="В поле оставлены записи, которые не удалось добавить." style={{ marginBottom: 12 }} />}
+        Найденные исполнители включаются в квиз. Парсинг запускается отдельно.</Typography.Paragraph>
+      {created > 0 && <Alert type="success" showIcon title={`Добавлено или включено в квиз: ${created}`} description="В поле оставлены записи, которые не удалось добавить." style={{ marginBottom: 12 }} />}
       {errors.length > 0 && <Alert type="error" showIcon title="Проверьте список" description={<ul className="artist-list-errors">{errors.map((item, i) =>
         <li key={`${item.input}-${i}`}>{item.input && <strong>{item.input}: </strong>}{item.message}</li>)}</ul>} style={{ marginBottom: 12 }} />}
       <Input.TextArea aria-label="Имена или ссылки исполнителей" value={value} disabled={running} autoSize={{ minRows: 7, maxRows: 15 }}

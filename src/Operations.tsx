@@ -11,6 +11,7 @@ const providers = [
   { id: 'yt_music', name: 'YouTube Music', fields: 'Карточка, логотип, подписчики, месячная аудитория, популярные альбомы и треки, обложки, длительности и счётчики.' },
   { id: 'genius', name: 'Genius', fields: 'Имя и логотип, альбомы и популярные треки, даты релизов и обложки.' },
   { id: 'musicbrainz', name: 'MusicBrainz', fields: 'Страна и состав, альбомы и даты, записи и длительности, обложки через Cover Art Archive.' },
+  { id: 'yt_music_metadata', name: 'Дополнить метаданные YouTube Music', fields: 'Соавторы, концертные записи и релизы в существующем каталоге.' },
 ];
 
 export function providerName(value: unknown) {
@@ -40,9 +41,9 @@ export function Parsing() {
     <div className="panel spaced"><div className="table-total">Всего показано запусков: {query.data?.length.toLocaleString('ru-RU') ?? '—'}</div><Table<Entity> rowKey="id" dataSource={query.data} loading={query.isFetching} scroll={{ x: 1040 }} columns={[
       { title: 'Запуск', dataIndex: 'created_at', render: date }, { title: 'Статус', dataIndex: 'status', render: value => <Status value={value} /> },
       { title: 'Провайдер', dataIndex: 'provider', render: providerName },
-      { title: 'Действие', render: (_, row) => ['pending', 'running'].includes(row.status || '') ? <Button danger loading={action.isPending} onClick={() => action.mutate({ path: `/parsing-runs/${row.id}/stop` })}>Остановить</Button> : row.status === 'stopping' ? 'Ожидание завершения исполнителя' : '—' },
+      { title: 'Действие', render: (_, row) => ['pending', 'running'].includes(row.status || '') ? <Button danger loading={action.isPending} onClick={() => action.mutate({ path: `/parsing-runs/${row.id}/stop` })}>Остановить</Button> : row.status === 'stopping' ? 'Останавливается' : '—' },
       { title: 'Журнал', render: (_, row) => can('parsing-logs') ? <Button href={`#parsing-logs?run=${row.id}`}>Открыть</Button> : '—' },
-      { title: 'Исполнителей', dataIndex: 'processed' }, { title: 'Полей', dataIndex: 'fields' },
+      { title: 'Обработано', dataIndex: 'processed' }, { title: 'Полей', dataIndex: 'fields' },
       { title: 'Альбомов', dataIndex: 'albums' }, { title: 'Треков', dataIndex: 'tracks' },
       { title: 'Сбоев', dataIndex: 'errors' }, { title: 'Причина остановки', dataIndex: 'error', ellipsis: true },
     ]} /></div></>;

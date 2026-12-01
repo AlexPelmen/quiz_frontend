@@ -124,12 +124,14 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
     { title: 'Прослушивания', dataIndex: 'yt_plays', ...sortColumn('yt_plays'), width: 155, render: formatCount },
     { title: 'Угадали / загадали', width: 150, render: (_, row) => guessRate(row) },
     { title: 'Статус', dataIndex: 'status', ...sortColumn('status'), width: 160, render: (value, row) =>
-      <Space wrap><Status value={value} />{row.excluded_from_quiz && <Tag>Исключено</Tag>}
+      <Space wrap><Status value={value} />{resource !== 'artists' && row.excluded_from_quiz && <Tag>Исключено</Tag>}
         {!!row.missing_fields?.length && <Typography.Text type="secondary" title={row.missing_fields.map(field => missingFieldLabels[field] || field).join(', ')}>Пропусков {row.missing_fields.length}</Typography.Text>}
       </Space> },
   ];
   if (resource === 'artists') {
-    columns.push({ title: 'Подписчики', dataIndex: 'yt_subs', render: formatCount });
+    columns.push({ title: 'Подписчики', dataIndex: 'yt_subs', render: formatCount },
+      { title: 'В квизе', dataIndex: 'excluded_from_quiz', render: excluded =>
+        <Tag color={excluded ? 'default' : 'green'}>{excluded ? 'Исключён' : 'Включён'}</Tag> });
   } else {
     columns.push({ title: 'Исполнитель', dataIndex: 'artist_id', render: value => artistNames.get(value) || '—' });
   }
@@ -137,7 +139,7 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
     columns.push({ title: 'Дата выхода', dataIndex: 'release_date', ...sortColumn('release_date'), render: value => value || '—' });
   }
   if (resource === 'tracks') {
-    columns.push({ title: 'Альбом', dataIndex: 'album_id', render: value => albumNames.get(value) || '—' },
+    columns.push({ title: 'Альбом', dataIndex: 'album_id', render: (value, row) => row.album_name || albumNames.get(value) || '—' },
       { title: 'Статус аудио', dataIndex: 'audio_status', ...sortColumn('audio_status'), render: value => <Status value={value} /> });
   }
   columns.push({ title: 'Теги', dataIndex: 'tags', render: (tags: string[]) => tags?.map(tag => <Tag key={tag}>{tag}</Tag>) });
@@ -145,6 +147,10 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
     { title: 'Добавлен', dataIndex: 'created_at', ...sortColumn('created_at'), render: date },
     { title: 'Действия', width: resource === 'artists' ? 240 : 125, render: (_, row) => <Space wrap>
       <Button aria-label="Изменить" icon={<EditOutlined />} onClick={() => startEdit(row)} />
+      {resource === 'artists' && <Button disabled={action.isPending}
+        onClick={() => action.mutate({
+          path: `/artists/${row.id}`, method: 'PATCH', body: { excluded_from_quiz: !row.excluded_from_quiz },
+        })}>{row.excluded_from_quiz ? 'Включить в квиз' : 'Исключить из квиза'}</Button>}
       {resource === 'artists' && ['parsed', 'error', 'errored', 'partial'].includes(row.status || '') && <Button onClick={() => action.mutate({ path: `/artists/${row.id}/retry` })}>Повторить</Button>}
       <Popconfirm title="Удалить запись?" description="Данные записи будут очищены. В пакетах связанные вопросы будут отмечены как удалённые." onConfirm={() => action.mutateAsync({ path: `/${resource}/${row.id}`, method: 'DELETE' })}>
         <Button danger aria-label="Удалить" icon={<DeleteOutlined />} />
@@ -156,7 +162,7 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
     <PageTitle title={names[resource]} subtitle="Музыкальный каталог и данные для подбора вопросов.">
       <Refresh onClick={() => void query.refetch()} /><Button type="primary" icon={<PlusOutlined />} onClick={() => startEdit('new')}>Добавить</Button>
     </PageTitle>
-    <Failure error={query.error || count.error || artists.error || albums.error || tags.error} />
+    <Failure error={query.error || count.error || artists.error || albums.error || tags.error || (!editing ? action.error : null)} />
     <div className="panel">
       <div className="toolbar catalog-filters">
         {resource === 'artists' ? <>
@@ -167,6 +173,10 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
           allowClear options={(resource === 'artists' ? ['created', 'processing', 'parsed', 'partial', 'error', 'errored', 'manual'] : ['parsed', 'partial', 'error', 'manual'])
             .map(value => ({ value, label: statusLabel(value) }))}
           onChange={value => updateRoute({ status: value })} />
+        {resource === 'artists' && <Select aria-label="Участие в квизе" placeholder="Участие в квизе"
+          value={params.get('excluded_from_quiz') || undefined} allowClear
+          options={[{ value: 'false', label: 'Включены в квиз' }, { value: 'true', label: 'Исключены из квиза' }]}
+          onChange={value => updateRoute({ excluded_from_quiz: value })} />}
         {resource === 'tracks' && <>
           <Select aria-label="Поиск по альбому" placeholder="Поиск по альбому" value={albumID} loading={albums.isPending} showSearch={{ optionFilterProp: 'label' }} allowClear options={albumOptions} onChange={value => updateRoute({ album_id: value })} />
           <Select aria-label="Статус аудио" placeholder="Все статусы аудио" value={trackStatus} allowClear options={trackStatuses.map(value => ({
