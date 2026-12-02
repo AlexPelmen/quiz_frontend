@@ -133,7 +133,8 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
       { title: 'В квизе', dataIndex: 'excluded_from_quiz', render: excluded =>
         <Tag color={excluded ? 'default' : 'green'}>{excluded ? 'Исключён' : 'Включён'}</Tag> });
   } else {
-    columns.push({ title: 'Исполнитель', dataIndex: 'artist_id', render: value => artistNames.get(value) || '—' });
+    columns.push({ title: 'Исполнители', dataIndex: 'artist_id', render: (artistID, row) =>
+      <span className="catalog-artists">{row.artist_names?.join(', ') || artistNames.get(artistID) || '—'}</span> });
   }
   if (resource === 'albums') {
     columns.push({ title: 'Дата выхода', dataIndex: 'release_date', ...sortColumn('release_date'), render: value => value || '—' });

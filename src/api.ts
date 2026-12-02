@@ -8,6 +8,7 @@ export interface Entity {
   guessed?: number;
   excluded_from_quiz?: boolean;
   album_name?: string | null;
+  artist_names?: string[];
   release_year?: number | null;
   live?: boolean;
   missing_fields?: string[];
