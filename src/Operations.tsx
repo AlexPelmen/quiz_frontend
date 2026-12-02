@@ -11,10 +11,10 @@ const providers = [
   { id: 'yt_music', name: 'YouTube Music', fields: 'Карточка, логотип, подписчики, месячная аудитория, популярные альбомы и треки, обложки, длительности и счётчики.' },
   { id: 'genius', name: 'Genius', fields: 'Имя и логотип, альбомы и популярные треки, даты релизов и обложки.' },
   { id: 'musicbrainz', name: 'MusicBrainz', fields: 'Страна и состав, альбомы и даты, записи и длительности, обложки через Cover Art Archive.' },
-  { id: 'yt_music_metadata', name: 'Дополнить метаданные YouTube Music', fields: 'Соавторы, концертные записи и релизы в существующем каталоге.' },
 ];
 
 export function providerName(value: unknown) {
+  if (value === 'yt_music_metadata') return 'Дозаполнение YouTube Music (архив)';
   return providers.find(provider => provider.id === value)?.name ?? 'Общий импорт';
 }
 
