@@ -23,12 +23,20 @@ export interface QuizRound {
   id: string;
   number: number;
   type: string;
+  name?: string;
+  description?: string;
   questions: QuizQuestion[];
 }
 
 export interface QuizQuestion {
   id: string;
   number: number;
+  kind?: string;
+  answer_type?: AnswerType;
+  hint_type?: 'none' | 'first_letter' | 'answer_vowels';
+  hint_text?: string;
+  guess_seconds?: number;
+  last_seconds?: number;
   status: QuizStatus;
   deleted: boolean;
   artist_id?: string;
@@ -41,11 +49,6 @@ export interface QuizQuestion {
   sound_download_id: string | null;
   trackStartSec: number | null;
   trackFinishSec: number | null;
-}
-
-export interface RoundResult {
-  r: number;
-  n: number;
 }
 
 export type AnswerType = 'artist' | 'album' | 'track';
@@ -94,6 +97,21 @@ export function questionHint(text: string, roundType: string) {
   // В сохранённых пакетах согласные могли быть записаны как подчёркивания.
   text = questionName(text);
   return roundType === 'track_vowels' ? text.replaceAll('_', '').replace(/\s+/g, ' ').trim().toLowerCase() : text;
+}
+
+export function clueForQuestion(question: Pick<QuizQuestion, 'secondary_text' | 'kind' | 'hint_type' | 'hint_text'>, roundType: string) {
+  if (!question.kind) return questionHint(question.secondary_text, roundType);
+  return [questionName(question.secondary_text), question.hint_text].filter(Boolean).join('\n');
+}
+
+export function questionAnswerType(question: QuizQuestion, roundType: string): AnswerType {
+  return question.answer_type || (roundType === 'track_vowels' ? 'track' : 'artist');
+}
+
+export function questionTiming(question?: QuizQuestion | null) {
+  const guess = question?.guess_seconds ?? 30;
+  const last = question?.last_seconds ?? 5;
+  return { guess, last, total: guess + last };
 }
 
 const roundRules: Record<string, { name: string; instructions: string; label: string; symbol: string }> = {

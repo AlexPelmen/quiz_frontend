@@ -7,8 +7,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fileURL, request, save } from '../api';
 import { useAuth } from '../Auth';
-import { difficultyLabels, questionHint, quizScore, ruleFor } from '../quiz';
-import type { AnswerOption, QuizPack, QuizPackSummary, QuizQuestion, QuizRound, RoundResult, SubmittedAnswer } from '../quiz';
+import { clueForQuestion, difficultyLabels, questionAnswerType, questionTiming, quizScore, ruleFor } from '../quiz';
+import type { AnswerOption, QuizPack, QuizPackSummary, QuizQuestion, QuizRound, SubmittedAnswer } from '../quiz';
 import { QuizAnswer } from './QuizAnswer';
 import { QuizAnswerInput } from './QuizAnswerInput';
 import { QuestionFeedback } from './QuestionFeedback';
@@ -17,9 +17,7 @@ import { useQuizMedia, type QuestionMedia } from './useQuizMedia';
 import './player.css';
 
 const pageSize = 12;
-const clipSeconds = 30;
-const tickSeconds = 5;
-const questionSeconds = clipSeconds + tickSeconds;
+const countdownAudioSeconds = 5;
 const countdownTicks = new URL('./countdown-ticks.mp3', import.meta.url).href;
 const defaultPackCovers = [
   new URL('./covers/vinyl.webp', import.meta.url).href,
@@ -51,8 +49,6 @@ type Game = {
   attemptId: string;
   answers: Partial<Record<string, SubmittedAnswer>>;
   deadlines: Partial<Record<string, number>>;
-  results: Partial<Record<string, RoundResult>>;
-  saved: Set<string>;
 };
 
 const numberLabel = (number: number) => String(number).padStart(2, '0');
@@ -101,9 +97,9 @@ function QuizImage({ src }: { src: string }) {
     : <Image className="mq-question-image" src={src} onError={() => setFailed(true)} alt="Изображение-подсказка к вопросу" preview={false} />;
 }
 
-function QuestionTimer({ remaining, label }: { remaining: number; label: string }) {
-  const urgent = remaining <= tickSeconds;
-  const progress = remaining / questionSeconds * 100;
+function QuestionTimer({ remaining, total, last, label }: { remaining: number; total: number; last: number; label: string }) {
+  const urgent = remaining <= last;
+  const progress = remaining / total * 100;
   const colors = urgent ? '#fff200, #ff7700' : '#c5ff00, #00ffc2';
   return <div className="mq-countdown" data-urgent={urgent}>
     <div className="mq-countdown-ring" style={{ backgroundImage: `conic-gradient(${colors} ${progress}%, #2c2c36 0)` }}>
@@ -113,13 +109,25 @@ function QuestionTimer({ remaining, label }: { remaining: number; label: string 
   </div>;
 }
 
+function RoundTiming({ round, media }: { round: QuizRound; media: ReadonlyMap<string, QuestionMedia> }) {
+  const questions = round.questions.filter(question => !question.deleted);
+  if (!questions.length) return null;
+  const totals = questions.map(question => questionTiming(question).total);
+  const audio = questions.filter(question => media.get(question.id)?.audio);
+  const min = Math.min(...totals), max = Math.max(...totals);
+  return <p className="mq-round-time">
+    {audio.length > 0 && `Отрывок до ${Math.max(...audio.map(question => questionTiming(question).guess))} сек. `}
+    {min === max ? `На ответ ${max} сек.` : `На ответ от ${min} до ${max} сек.`}
+  </p>;
+}
+
 export function QuizPlayer() {
   const { can, logout, logoutError, logoutPending } = useAuth();
   const [sound, setSound] = useState<boolean | null>(null);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
   const [game, setGame] = useState<Game | null>(null);
-  const [clock, setClock] = useState({ deadline: 0, seconds: questionSeconds });
+  const [clock, setClock] = useState({ deadline: 0, seconds: 0 });
   const sendingAnswer = useRef(false);
   const media = useRef<HTMLAudioElement>(null);
   const audio = useQuizAudio(media);
@@ -127,17 +135,6 @@ export function QuizPlayer() {
   const answerField = useRef<GetRef<typeof AutoComplete>>(null);
   const retryTimeout = useRef<GetRef<typeof Button>>(null);
   const queryClient = useQueryClient();
-  const submission = useMutation({
-    mutationFn: ({ roundId, attemptId }: { roundId: string; attemptId: string }) =>
-      save<void>(`/quiz-rounds/${encodeURIComponent(roundId)}/results`, 'POST', { attempt_id: attemptId }),
-    onSuccess: (_, { roundId, attemptId }) => {
-      setGame(current => current?.attemptId === attemptId
-        ? { ...current, saved: new Set([...current.saved, roundId]) } : current);
-      for (const key of ['artists', 'albums', 'tracks', 'catalog-related']) {
-        void queryClient.invalidateQueries({ queryKey: [key] });
-      }
-    },
-  });
   const answerSubmission = useMutation({
     mutationFn: ({ questionId, attemptId, option }: { questionId: string; attemptId: string; option?: AnswerOption }) =>
       save<SubmittedAnswer>(`/questions/${encodeURIComponent(questionId)}/answer`, 'POST', {
@@ -147,6 +144,9 @@ export function QuizPlayer() {
     onSuccess: (answer, { questionId, attemptId }) => {
       setGame(current => current?.attemptId === attemptId
         ? { ...current, answers: { ...current.answers, [questionId]: answer } } : current);
+      for (const key of ['artists', 'albums', 'tracks', 'catalog-related']) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
     },
     onSettled: () => { sendingAnswer.current = false; },
   });
@@ -171,19 +171,21 @@ export function QuizPlayer() {
   const score = quizScore(correct, playable);
   const question = step?.kind === 'question' && !step.question.deleted ? step.question : null;
   const rule = step && step.kind !== 'finish' ? ruleFor(step.round.type) : null;
-  const hint = question && step?.kind === 'question' ? questionHint(question.secondary_text, step.round.type) : '';
+  const hint = question && step?.kind === 'question' ? clueForQuestion(question, step.round.type) : '';
   const submitted = question ? game?.answers[question.id] : undefined;
-  const result = step?.kind === 'result' ? game?.results[step.round.id] : undefined;
-  const resultSaved = step?.kind === 'result' && game?.saved.has(step.round.id);
+  const resultQuestions = step?.kind === 'result' ? step.round.questions.filter(q => !q.deleted) : undefined;
+  const result = resultQuestions && { n: resultQuestions.length, r: resultQuestions.filter(q => game?.answers[q.id]?.correct).length };
   const questionMedia = question && game?.media.get(question.id);
   const clip = questionMedia?.audio ?? null;
-  const clipDuration = Math.min(clipSeconds, Math.max(0, (question?.trackFinishSec ?? 0) - (question?.trackStartSec ?? 0)) || clipSeconds);
+  const timing = questionTiming(question);
+  const tickSeconds = Math.min(timing.last, countdownAudioSeconds);
+  const clipDuration = Math.min(timing.guess, Math.max(0, (question?.trackFinishSec ?? 0) - (question?.trackStartSec ?? 0)) || timing.guess);
   const deadline = question ? game?.deadlines[question.id] : undefined;
-  const remaining = clock.deadline === deadline ? clock.seconds : questionSeconds;
+  const remaining = clock.deadline === deadline ? clock.seconds : timing.total;
   const revealed = !!submitted;
   const timeoutFailed = answerSubmission.isError && !answerSubmission.variables?.option;
   const audioSource = deadline === undefined || revealed || answerSubmission.isPending || remaining === 0 ? null
-    : remaining <= tickSeconds ? countdownTicks : remaining > questionSeconds - clipDuration ? clip : null;
+    : remaining <= tickSeconds ? countdownTicks : remaining > timing.total - clipDuration ? clip : null;
   const completedFiles = packMedia.status === 'ready' ? packMedia.total : packMedia.status === 'loading' ? packMedia.loaded : 0;
   const screen = game ? `${game.attemptId}-${game.index}` : selected ? `pack-${selected}-${!!pack}` : 'catalog';
 
@@ -201,23 +203,15 @@ export function QuizPlayer() {
   }, [timeoutFailed]);
 
   function move(offset: number) {
-    if (!game || submission.isPending || sendingAnswer.current) return;
-    if (offset > 0 && ((question && !submitted) || (result && !resultSaved))) return;
+    if (!game || sendingAnswer.current || (offset > 0 && question && !submitted)) return;
     const index = game.index + offset;
     const next = game.steps[index];
     if (!next) return;
     answerSubmission.reset();
-    if (next.kind === 'result' && !game.results[next.round.id]) {
-      const questions = next.round.questions.filter(q => !q.deleted);
-      if (questions.some(q => !game.answers[q.id])) return;
-      const result = { n: questions.length, r: questions.filter(q => game.answers[q.id]?.correct).length };
-      setGame({ ...game, index, results: { ...game.results, [next.round.id]: result } });
-      submission.mutate({ roundId: next.round.id, attemptId: game.attemptId });
-      return;
-    }
-    const nextQuestion = next.kind === 'question' && !next.question.deleted ? next.question.id : undefined;
-    const deadlines = nextQuestion && game.deadlines[nextQuestion] === undefined
-      ? { ...game.deadlines, [nextQuestion]: performance.now() + questionSeconds * 1000 } : game.deadlines;
+    if (next.kind === 'result' && next.round.questions.some(q => !q.deleted && !game.answers[q.id])) return;
+    const nextQuestion = next.kind === 'question' && !next.question.deleted ? next.question : undefined;
+    const deadlines = nextQuestion && game.deadlines[nextQuestion.id] === undefined
+      ? { ...game.deadlines, [nextQuestion.id]: performance.now() + questionTiming(nextQuestion).total * 1000 } : game.deadlines;
     setGame({ ...game, index, deadlines });
   }
 
@@ -250,9 +244,9 @@ export function QuizPlayer() {
 
   function loadQuestionAudio(enabled: boolean) {
     if (audioSource && deadline !== undefined) {
-      const elapsed = questionSeconds - (deadline - performance.now()) / 1000;
+      const elapsed = timing.total - (deadline - performance.now()) / 1000;
       const tick = audioSource === countdownTicks;
-      const offset = Math.max(0, elapsed - (tick ? clipSeconds : 0));
+      const offset = Math.max(0, elapsed - (tick ? timing.total - tickSeconds : 0));
       if (offset < (tick ? tickSeconds : clipDuration)) {
         audio.load(audioSource, enabled, tick && offset < .12 ? 0 : offset);
         return;
@@ -273,8 +267,7 @@ export function QuizPlayer() {
   }
 
   function goToCatalog() {
-    if (submission.isPending || sendingAnswer.current) return;
-    submission.reset();
+    if (sendingAnswer.current) return;
     answerSubmission.reset();
     audio.load(null);
     setGame(null);
@@ -302,7 +295,7 @@ export function QuizPlayer() {
 
     if (element?.closest('button, a[href], [role="button"]')) return;
     if (event.key === 'Enter' &&
-      (step?.kind === 'round' || (step?.kind === 'question' && (!question || submitted)) || resultSaved)) {
+      (step?.kind === 'round' || (step?.kind === 'question' && (!question || submitted)) || step?.kind === 'result')) {
       event.preventDefault();
       move(1);
     } else if (clip && audioSource === clip && event.code === 'Space') {
@@ -320,7 +313,7 @@ export function QuizPlayer() {
   const lastQuestion = step?.kind === 'question' && step.position === step.round.questions.length;
   const following = game?.steps[game.index + 1];
   const showingClue = !!(hint || questionMedia?.image);
-  const countdownLabel = clip ? remaining <= questionSeconds - clipDuration ? 'Отрывок закончился'
+  const countdownLabel = clip ? remaining <= timing.total - clipDuration ? 'Отрывок закончился'
     : !sound ? 'Звук выключен' : audio.playing ? 'Отрывок играет' : 'Отрывок на паузе' : '';
   const profileLabel = can('packs') ? 'Студия пакетов' : 'Мой профиль';
 
@@ -377,7 +370,7 @@ export function QuizPlayer() {
               <span>Вопросы <strong>{total}</strong></span>
             </div>
             {rounds.length > 0 ? <ol className="mq-round-list" aria-label="Раунды пакета">
-              {rounds.map(round => <li key={round.id}><span>{numberLabel(round.number)}</span>{ruleFor(round.type).name}</li>)}
+              {rounds.map(round => <li key={round.id}><span>{numberLabel(round.number)}</span>{round.name || ruleFor(round.type).name}</li>)}
             </ol> : <Alert showIcon type="info" title="В этом пакете нет вопросов." />}
             {total > 0 && packMedia.status === 'preparing' && <div role="status">Подготавливаем список файлов…</div>}
             {(packMedia.status === 'loading' || packMedia.status === 'ready') && packMedia.total > 0 && <div className="mq-media-progress">
@@ -393,22 +386,21 @@ export function QuizPlayer() {
               onClick={() => {
                 if (packMedia.status !== 'ready') return;
                 setGame({ pack, media: packMedia.questions, steps: gameSteps(rounds), index: 0, attemptId: crypto.randomUUID(),
-                  answers: {}, deadlines: {}, results: {}, saved: new Set() });
+                  answers: {}, deadlines: {} });
               }}>Начать</Button>
           </section>}
         </>}
 
         {game && step && <>
           {game.index > 0 && <div className="mq-game-controls" data-question={step.kind === 'question'}>
-            <Button type="text" className="mq-back" icon={<ArrowLeftOutlined />} disabled={submission.isPending || answerSubmission.isPending}
+            <Button type="text" className="mq-back" icon={<ArrowLeftOutlined />} disabled={answerSubmission.isPending}
               onClick={() => move(-1)}>Назад</Button>
           </div>}
 
           {step.kind === 'round' && rule && <section className="mq-stage mq-round">
-            <h1 ref={heading} tabIndex={-1}>{rule.name}</h1>
-            <p>{rule.instructions}</p>
-            <p className="mq-round-time">{step.round.questions.some(item => game.media.get(item.id)?.audio)
-              ? 'До 30 секунд звучит отрывок. Всего 35 секунд на ответ.' : '35 секунд на каждый ответ.'}</p>
+            <h1 ref={heading} tabIndex={-1}>{step.round.name || rule.name}</h1>
+            <p>{step.round.description || rule.instructions}</p>
+            <RoundTiming round={step.round} media={game.media} />
             <Button type="primary" size="large" onClick={() => move(1)}>Играть</Button>
           </section>}
 
@@ -420,14 +412,14 @@ export function QuizPlayer() {
             </div>
             {!submitted && <h1 className="mq-question-title" ref={heading} tabIndex={-1}>{step.question.primary_text}</h1>}
             {question && <div className="mq-question-time" data-compact={showingClue}>
-              {!revealed && <QuestionTimer remaining={remaining} label={countdownLabel} />}
+              {!revealed && <QuestionTimer remaining={remaining} total={timing.total} last={timing.last} label={countdownLabel} />}
               <QuestionFeedback questionID={question.id} revealed={revealed} />
             </div>}
             {submitted ? <QuizAnswer answer={submitted} headingRef={heading} roundType={step.round.type} clueImage={questionMedia?.image} />
               : question && <div className="mq-question-body">
                 {hint && <div className="mq-hint">{hint}</div>}
                 {questionMedia?.image && <QuizImage src={questionMedia.image} />}
-                {remaining > 0 ? <QuizAnswerInput fieldRef={answerField} preferred={step.round.type === 'track_vowels' ? 'track' : 'artist'}
+                {remaining > 0 ? <QuizAnswerInput fieldRef={answerField} preferred={questionAnswerType(question, step.round.type)}
                   pending={answerSubmission.isPending} error={answerSubmission.error} onSubmit={submitAnswer} />
                   : <div className="mq-timeout" role="status">
                     {timeoutFailed ? <Alert type="error" showIcon title="Не удалось сохранить пропуск"
@@ -443,13 +435,9 @@ export function QuizPlayer() {
 
           {step.kind === 'result' && result && <section className="mq-stage mq-round">
             <h1 ref={heading} tabIndex={-1}>Угадано {result.r} из {result.n}</h1>
-            {submission.isPending && <div className="mq-status" role="status"><Spin size="small" /> Сохраняем результат…</div>}
-            {submission.isError && !resultSaved && <Alert type="error" showIcon title="Не удалось сохранить результат"
-              description={submission.error.message} />}
-            {resultSaved ? <Button type="primary" size="large" onClick={() => move(1)}>
+            <Button type="primary" size="large" onClick={() => move(1)}>
               {following?.kind === 'finish' ? 'Завершить квиз' : 'Следующий раунд'}
-            </Button> : !submission.isPending && <Button type="primary" size="large"
-              onClick={() => submission.mutate({ roundId: step.round.id, attemptId: game.attemptId })}>Повторить сохранение</Button>}
+            </Button>
           </section>}
 
           {step.kind === 'finish' && <section className="mq-stage mq-round mq-finish">

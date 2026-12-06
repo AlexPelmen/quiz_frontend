@@ -32,7 +32,7 @@ async function prepareMedia(pack: QuizPack, files: Map<string, string>, signal: 
   for (const { question, roundType } of questions) {
     if (question.deleted) continue;
     const audio = question.sound_download_id ? questionAudioURL(pack.id, question.number) : undefined;
-    const image = roundType === 'artist_by_cover' ? questionCoverURL(pack.id, question.number)
+    const image = (question.kind || roundType) === 'artist_by_cover' ? questionCoverURL(pack.id, question.number)
       : question.image_download_id ? fileURL(question.image_download_id) : undefined;
     if (audio) downloads.set(audio, `аудиофрагмент к вопросу №${question.number}`);
     if (image && !downloads.has(image)) downloads.set(image, `изображение к вопросу №${question.number}`);

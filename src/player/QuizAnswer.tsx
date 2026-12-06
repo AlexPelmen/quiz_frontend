@@ -1,7 +1,7 @@
 import { useState, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fileURL, request } from '../api';
-import { questionName, type QuizQuestion, type SubmittedAnswer } from '../quiz';
+import { questionAnswerType, questionName, type QuizQuestion, type SubmittedAnswer } from '../quiz';
 
 const labels: Record<string, string> = { artist: 'Исполнитель', track: 'Трек', album: 'Альбом', release: 'Релиз' };
 
@@ -40,8 +40,8 @@ export function QuizAnswer({ answer, headingRef, roundType, clueImage }: {
   const { question } = answer;
   const verdict = answer.timed_out ? 'timeout' : answer.correct ? 'correct' : 'incorrect';
   const title = answer.timed_out ? 'Время вышло' : answer.correct ? 'Верно' : 'Неверно';
-  const isTrack = roundType === 'track_vowels';
-  const logoClue = roundType === 'artist_by_logo' ? clueImage : undefined;
+  const isTrack = questionAnswerType(question, roundType) === 'track';
+  const logoClue = (question.kind || roundType) === 'artist_by_logo' ? clueImage : undefined;
   const mediaQuery = useQuery({
     queryKey: ['quiz-answer-media', question.artist_id, isTrack ? question.track_id : null],
     queryFn: ({ signal }) => answerMedia(question, isTrack, signal),

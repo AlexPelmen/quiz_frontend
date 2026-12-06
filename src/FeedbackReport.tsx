@@ -3,7 +3,7 @@ import { Alert, App, Button, Descriptions, Divider, Drawer, Form, Input, Modal, 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { date, request, save } from './api';
 import { useAuth } from './Auth';
-import { questionHint, ruleFor } from './quiz';
+import { clueForQuestion, ruleFor } from './quiz';
 import { Failure } from './shared';
 import { useTags } from './Tags';
 
@@ -18,6 +18,9 @@ export type FeedbackReport = {
     pack_name: string;
     number: number;
     round_type: string;
+    kind?: string;
+    answer_type?: 'artist' | 'track';
+    hint_text?: string;
     primary_text: string;
     secondary_text: string;
     answer: string;
@@ -73,9 +76,10 @@ function ReportCard({ report, onResolved }: { report: FeedbackReport; onResolved
   const [action, setAction] = useState<Action | null>(null);
   const { can } = useAuth();
   const q = report.question;
-  const hint = questionHint(q.secondary_text, q.round_type);
-  const artistIsAnswer = q.round_type !== 'track_vowels' && q.answer === q.artist_name;
-  const trackIsAnswer = q.round_type === 'track_vowels' && q.answer === q.track_name;
+  const hint = clueForQuestion(q, q.round_type);
+  const isTrack = q.answer_type ? q.answer_type === 'track' : q.round_type === 'track_vowels';
+  const artistIsAnswer = !isTrack && q.answer === q.artist_name;
+  const trackIsAnswer = isTrack && q.answer === q.track_name;
   const mediaURL = `/api/v1${reportPath(report.id)}`;
   const canEdit = !report.question_deleted;
   const coauthorTargets = [
