@@ -3,7 +3,7 @@ import { Button, Card, Collapse, Drawer, Form, Input, Modal, Popconfirm, Space, 
 import type { UploadFile } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { date, fileURL, request } from './api';
+import { date, fileURL, formatCount, request } from './api';
 import { clueForQuestion, questionAudioURL, questionCoverURL, ruleFor } from './quiz';
 import type { QuizPack, QuizPackSummary, QuizStatus } from './quiz';
 import { Failure, PageTitle, Refresh, useAction } from './shared';
@@ -92,6 +92,14 @@ export function Packs() {
             ? <img className="cover" src={questionCoverURL(selected, q.number)} alt="Обложка с масками" />
             : q.image_download_id && <img className="cover" src={fileURL(q.image_download_id)} alt="Изображение вопроса" />}
           {selected && q.sound_download_id && q.status === 'ready' && <><audio controls preload="none" src={questionAudioURL(selected, q.number)} /><div className="muted">Фрагмент: {q.trackStartSec?.toFixed(1)}–{q.trackFinishSec?.toFixed(1)} сек.</div></>}
+          <div className="muted">
+            <Typography.Text type="secondary">Метрики на момент создания</Typography.Text>
+            {q.answer_info?.material_plays?.length
+              ? q.answer_info.material_plays.map((metric, i) => <div key={i}>
+                {metric.name} · {metric.kind === 'artist' ? 'Аудитория YouTube Music' : 'Прослушивания'} · {metric.yt_plays == null ? 'Нет данных' : formatCount(metric.yt_plays)}
+              </div>)
+              : <div>Нет данных</div>}
+          </div>
           <details><summary>Показать ответ</summary><p>{q.answer}</p>{!!q.answer_info?.artist && q.answer_info.artist !== q.answer && <p>Исполнитель: {String(q.answer_info.artist)}</p>}{!!q.answer_info?.track && q.answer_info.track !== q.answer && <p>Трек: {String(q.answer_info.track)}</p>}{!!q.answer_info?.album && <p>Альбом: {String(q.answer_info.album)}</p>}</details>
         </Card>;
       }) }))} />

@@ -28,6 +28,12 @@ export interface QuizRound {
   questions: QuizQuestion[];
 }
 
+export interface MaterialPlay {
+  kind: 'artist' | 'album' | 'track';
+  name: string;
+  yt_plays: number | null;
+}
+
 export interface QuizQuestion {
   id: string;
   number: number;
@@ -44,7 +50,7 @@ export interface QuizQuestion {
   primary_text: string;
   secondary_text: string;
   answer: string;
-  answer_info: Record<string, unknown> | null;
+  answer_info: (Record<string, unknown> & { material_plays?: MaterialPlay[] }) | null;
   image_download_id: string | null;
   sound_download_id: string | null;
   trackStartSec: number | null;

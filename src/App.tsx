@@ -15,6 +15,7 @@ import { AlbumGuessing } from './AlbumGuessing';
 import { Storage } from './Storage';
 import { Profile, Users, useAuth } from './Auth';
 import { Feedback } from './Feedback';
+import { Analysis } from './Analysis';
 
 const sections = [
   { key: 'profile', icon: <TeamOutlined />, label: 'Мой профиль' },
@@ -23,6 +24,7 @@ const sections = [
   { key: 'album-guessing', icon: <AppstoreOutlined />, label: 'Модерация обложек' },
   { key: 'tracks', icon: <CustomerServiceOutlined />, label: 'Треки' },
   { key: 'parsing', icon: <PlayCircleOutlined />, label: 'Парсинг' },
+  { key: 'analysis', icon: <AppstoreOutlined />, label: 'Анализ' },
   { key: 'parsing-logs', icon: <CodeOutlined />, label: 'Журнал парсинга' },
   { key: 'parsing-errors', icon: <WarningOutlined />, label: 'Ошибки парсинга' },
   { key: 'downloads', icon: <DownloadOutlined />, label: 'Загрузки' },
@@ -63,6 +65,7 @@ export function App() {
         {health.error && <Alert className="connection-error" type="error" showIcon title="Нет соединения с сервером" description="Проверьте запуск backend и PostgreSQL. Повторная проверка выполняется автоматически." />}
         {isCatalog ? <Catalog key={section} resource={section} search={search} />
           : section === 'album-guessing' ? <AlbumGuessing />
+          : section === 'analysis' ? <Analysis />
           : section === 'parsing-logs' ? <ParsingLogs search={search} />
           : section === 'parsing' ? <Parsing /> : section === 'parsing-errors' ? <ParsingErrors /> : section === 'downloads' ? <Downloads /> : section === 'storage' ? <Storage /> : section === 'packs' ? <Packs /> : section === 'question-feedback' ? <Feedback /> : section === 'tags' ? <Tags /> : section === 'settings' ? <Settings /> : section === 'users' ? <Users /> : section === 'profile' ? <Profile /> : section === 'system-logs' ? <SystemLogs /> : <Console />}
       </Layout.Content><Layout.Footer className="footer">Music Quiz · От каталога исполнителей до готового раунда</Layout.Footer>

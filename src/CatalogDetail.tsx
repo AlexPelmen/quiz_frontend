@@ -57,6 +57,10 @@ function CatalogRecord({ resource, row }: { resource: CatalogResource; row: Enti
     fields.push(
       { key: 'yt_music_url', label: 'Ссылка на YT Music', children: typeof row.yt_music_url === 'string' && row.yt_music_url ? <Typography.Link href={row.yt_music_url} target="_blank" rel="noopener noreferrer">{row.yt_music_url}</Typography.Link> : '—' },
       { key: 'yt_subs', label: 'Подписчики', children: formatCount(row.yt_subs) },
+      { key: 'track_target', label: 'Треки', children: row.target_tracks_num == null
+        ? formatCount(row.tracks) : <>{formatCount(row.tracks)} из {formatCount(row.target_tracks_num)}</> },
+      { key: 'album_target', label: 'Альбомы', children: row.target_albums_num == null
+        ? formatCount(row.albums) : <>{formatCount(row.albums)} из {formatCount(row.target_albums_num)}</> },
       { key: 'full_name', label: 'Полное название', children: String(row.full_name || '—') },
       { key: 'country', label: 'Страна', children: String(row.country || '—') },
       { key: 'artists', label: 'Участники группы', children: Array.isArray(row.artists) && row.artists.length ? row.artists.join(', ') : '—' },

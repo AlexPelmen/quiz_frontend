@@ -4,6 +4,10 @@ export interface Entity {
   status?: string;
   yt_plays?: number | null;
   yt_subs?: number | null;
+  tracks?: number;
+  albums?: number;
+  target_tracks_num?: number | null;
+  target_albums_num?: number | null;
   asked?: number;
   guessed?: number;
   excluded_from_quiz?: boolean;
