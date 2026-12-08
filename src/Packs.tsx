@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Button, Card, Collapse, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag, Typography } from 'antd';
+import { Button, Card, Collapse, Drawer, Form, Input, Modal, Popconfirm, Space, Table, Tag, Typography } from 'antd';
+import type { UploadFile } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { date, fileURL, request } from './api';
@@ -8,6 +9,8 @@ import type { QuizPack, QuizPackSummary, QuizStatus } from './quiz';
 import { Failure, PageTitle, Refresh, useAction } from './shared';
 import { useTags } from './Tags';
 import { QuizTemplateEditor } from './QuizTemplateEditor';
+import { PackCoverField } from './PackCoverField';
+import { getCover, packBody } from './quizSettings';
 
 const statusLabels = { new: 'В очереди', pending: 'Подготовка', ready: 'Готово' };
 const statusColors = { new: 'default', pending: 'processing', ready: 'success' };
@@ -22,7 +25,9 @@ export function Packs() {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<QuizPackSummary | null>(null);
   const [creating, setCreating] = useState(false);
-  const [form] = Form.useForm();
+  const [coverFiles, setCoverFiles] = useState<UploadFile[]>([]);
+  const [removeCover, setRemoveCover] = useState(false);
+  const [form] = Form.useForm<{ name: string; description: string }>();
   const action = useAction();
   const retry = useAction();
   const tags = useTags();
@@ -40,7 +45,9 @@ export function Packs() {
   const edit = (pack: QuizPackSummary) => {
     action.reset();
     form.resetFields();
-    form.setFieldsValue(pack);
+    form.setFieldsValue({ name: pack.name, description: pack.description });
+    setCoverFiles([]);
+    setRemoveCover(false);
     setEditing(pack);
   };
   const preparation = (pack: QuizPackSummary) => <Space orientation="vertical" size={4}>
@@ -56,19 +63,25 @@ export function Packs() {
       { title: 'Подготовка', render: (_, row) => preparation(row) },
       { title: 'Действия', render: (_, row) => <Space><Button onClick={() => edit(row)}>Изменить</Button><Popconfirm title="Удалить пакет?" onConfirm={() => action.mutateAsync({ path: `/quiz-packs/${row.id}`, method: 'DELETE' })}><Button danger>Удалить</Button></Popconfirm></Space> },
     ]} /></div>
-    {creating && <QuizTemplateEditor options={tagOptions ?? []} onClose={() => setCreating(false)} />}
-    <Modal open={!!editing} title="Описание пакета" onCancel={() => setEditing(null)} onOk={() => form.submit()} confirmLoading={action.isPending}>
+    {creating && <QuizTemplateEditor options={tagOptions ?? []} onClose={() => setCreating(false)}
+      onCreated={id => { setCreating(false); setSelected(id); }} />}
+    <Modal open={!!editing} title="Обложка и описание" zIndex={1100} onCancel={() => setEditing(null)} onOk={() => form.submit()} confirmLoading={action.isPending}>
       <Failure error={action.error} />
-      <Form form={form} layout="vertical" onFinish={({ name, description, tags }) => {
-        if (editing) action.mutate({ path: `/quiz-packs/${editing.id}`, method: 'PATCH', body: { name, description, tags } },
+      <Form form={form} layout="vertical" onFinish={({ name, description }) => {
+        const body = packBody({ name, description, remove_cover: removeCover }, getCover(coverFiles));
+        if (editing) action.mutate({ path: `/quiz-packs/${editing.id}`, method: 'PATCH', body },
           { onSuccess: () => setEditing(null) });
       }}>
         <Form.Item name="name" label="Название" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
-        <Form.Item name="description" label="Описание"><Input.TextArea /></Form.Item><Form.Item name="tags" label="Теги пакета" extra="Управление списком — в разделе «Теги»"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={tagOptions} loading={tags.isPending} disabled={tags.isError} /></Form.Item>
+        <Form.Item name="description" label="Описание"><Input.TextArea /></Form.Item>
+        <PackCoverField files={coverFiles} onChange={setCoverFiles} coverId={editing?.cover_download_id}
+          remove={removeCover} onRemove={setRemoveCover} />
       </Form>
     </Modal>
-    <Drawer open={!!selected} title={detail.data?.name || 'Пакет'} onClose={() => setSelected(null)} size="large" loading={detail.isPending}>
+    <Drawer open={!!selected} title={detail.data?.name || 'Пакет'} onClose={() => setSelected(null)} size="large" loading={detail.isPending}
+      extra={detail.data && <Button onClick={() => edit(detail.data)}>Обложка и описание</Button>}>
       <Failure error={detail.error} /><p>{String(detail.data?.description || '')}</p>
+      {detail.data?.cover_download_id && <img className="quiz-current-cover" src={fileURL(detail.data.cover_download_id)} alt="Обложка пакета" />}
       {detail.data && <div>{preparation(detail.data)}</div>}
       <Collapse items={detail.data?.rounds?.map(round => ({ key: round.id, label: `Раунд ${round.number} · ${round.name || ruleFor(round.type).name}`, children: round.questions.map(q => {
         if (q.deleted) return <Card key={q.id} size="small" className="question" title={`${q.number}. ${q.primary_text}`} />;

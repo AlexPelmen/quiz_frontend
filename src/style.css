@@ -54,6 +54,34 @@ audio { width: 100%; max-width: 360px; height: 40px; margin: 10px 0; }
 .question { margin-bottom: 12px; }
 details { margin-top: 12px; cursor: pointer; }
 .connection-error { margin-bottom: 24px; }
+.quiz-editor-nav { margin: 12px 0; }
+.quiz-editor-layout { display: grid; grid-template-columns: minmax(160px, .7fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+.quiz-editor-layout.quiz-editor-single { grid-template-columns: minmax(0, 1fr); margin-top: 12px; }
+.quiz-editor-section { min-width: 0; padding: 12px; border: 1px solid #e6e9f2; border-radius: 10px; }
+.quiz-editor-head { margin-bottom: 8px; gap: 6px; }
+.quiz-editor-section h5.ant-typography { margin: 0; }
+.quiz-editor-group { margin-top: 12px; padding-top: 12px; border-top: 1px solid #eceef4; }
+.quiz-editor-group > h5.ant-typography { margin-bottom: 8px; }
+.quiz-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; align-items: start; }
+.quiz-appearance { margin-bottom: 12px; }
+.quiz-field { display: grid; min-width: 0; gap: 4px; color: #4c5267; }
+.quiz-field > .ant-input-number, .quiz-field > .ant-select { width: 100%; }
+.quiz-grow { flex: 1 1 115px; }
+.quiz-editor-choice.ant-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 44px; height: auto; margin-bottom: 4px; padding-block: 5px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.quiz-editor-choice.ant-btn small { font-size: 11px; }
+.quiz-selection-summary { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #f4f3fc; }
+.quiz-selection-summary ul { margin: 4px 0 0; padding-left: 19px; overflow-wrap: anywhere; }
+.quiz-inline-actions { margin-top: 8px; }
+.quiz-inline-actions .ant-btn-link { padding-inline: 5px; }
+.quiz-current-cover { display: block; width: 116px; max-width: 100%; height: 74px; object-fit: cover; border-radius: 8px; }
+@media (max-width: 600px) {
+  .quiz-editor-layout { grid-template-columns: minmax(0, 1fr); }
+  .quiz-editor-layout aside { display: flex; flex-wrap: wrap; gap: 4px; }
+  .quiz-editor-choice.ant-btn { width: auto; max-width: 100%; }
+}
+@media (max-width: 420px) {
+  .quiz-editor-grid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 760px) {
   .ant-layout-header.topbar { height: auto; min-height: 72px; padding: 12px 14px; line-height: normal; }
   .topbar > span:first-child { display: none; }

@@ -1,336 +1,439 @@
 import { useState } from 'react';
-import { App, Button, Checkbox, Col, Collapse, Dropdown, Form, Input, InputNumber, Modal, Row, Select, Space, Typography, Upload } from 'antd';
-import type { FormInstance, UploadFile } from 'antd';
-import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Checkbox, Flex, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Typography } from 'antd';
+import type { UploadFile } from 'antd';
+import { ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request, save } from './api';
-import { difficultyLabels, ruleFor } from './quiz';
-import { Failure, useAction } from './shared';
+import { PackCoverField } from './PackCoverField';
+import { difficultyLabels } from './quiz';
+import { editQuiz, getCover, newRound, newSelection, packBody, packSettings, variantCount } from './quizSettings';
+import type { Order, QuestionSettings, QuizDraft, QuizSettings, QuizTemplate, Round, Selection, TagOptions } from './quizSettings';
+import { Failure } from './shared';
 
-type Order = 'one-by-one' | 'shuffle' | 'random';
-type Tags = { in?: string[]; ex?: string[] };
-type QuestionSettings = {
-  prompt?: string;
-  timing?: { guess?: number; last?: number };
-  year?: { s?: number; t?: number };
-  tags?: Tags;
-  ask?: string;
-  answer?: string;
-  tip?: string;
-  difficulty?: string;
-  snake_rule?: boolean;
-  stairs_rule?: boolean;
-  alphabet_rule?: boolean;
+const difficulties = Object.entries(difficultyLabels).map(([value, label]) => ({ value, label }));
+const formats = {
+  artist: { label: 'Исполнителя по треку', ask: 'song', answer: 'artist.name' },
+  track: { label: 'Трек по отрывку', ask: 'song', answer: 'song.name' },
+  cover: { label: 'Исполнителя по обложке', ask: 'album.cover', answer: 'artist.name' },
+  photo: { label: 'Исполнителя по фото', ask: 'artist_photo', answer: 'artist.name' },
+  albums: { label: 'Исполнителя по списку альбомов', ask: 'album.list', answer: 'artist.name' },
 };
-type Variant = QuestionSettings & { count?: number; probability?: number };
-type Round = QuestionSettings & {
-  name?: string; desc?: string; question_num?: number; defaults?: QuestionSettings; maps?: Variant[]; shuffling?: Order;
-};
-type QuizSettings = {
-  name?: string; description?: string; desc?: string; tags?: string[]; artist_tag?: string; difficulty?: string;
-  defaults?: QuestionSettings; maps?: Variant[]; shuffling?: Order; rounds: Round[];
-};
-type QuizTemplate = { id: string; name: string; settings: QuizSettings };
-type TagOptions = { value: string; label: string }[];
-type Path = (string | number)[];
-
+const hints = [{ value: 'first_letter', label: 'Первая буква' }, { value: 'answer_vowels', label: 'Гласные ответа' }];
+const rules = [{ value: 'snake_rule', label: 'Игра в города' }, { value: 'stairs_rule', label: 'На вырост' },
+  { value: 'alphabet_rule', label: 'По алфавиту' }] as const;
 const orders = [
-  { value: 'one-by-one', label: 'По очереди' },
-  { value: 'shuffle', label: 'Перемешать с точным количеством' },
+  { value: 'one-by-one', label: 'Чередовать' },
+  { value: 'shuffle-even', label: 'Перемешать поровну' },
+  { value: 'blocks', label: 'Варианты подряд' },
+  { value: 'shuffle', label: 'Перемешать с точными квотами' },
   { value: 'random', label: 'Выбирать по вероятности' },
 ];
-const difficulties = Object.entries(difficultyLabels).map(([value, label]) => ({ value, label }));
-const media = [
-  { value: 'song', label: 'Отрывок трека' },
-  { value: 'artist_photo', label: 'Фото или логотип исполнителя' },
-  { value: 'album.cover', label: 'Обложка альбома' },
-  { value: 'album.list', label: 'Список альбомов' },
-];
-const answers = [{ value: 'artist.name', label: 'Исполнитель' }, { value: 'song.name', label: 'Трек' }];
-const hints = [
-  { value: 'none', label: 'Без подсказки' },
-  { value: 'first_letter', label: 'Первая буква' },
-  { value: 'answer_vowels', label: 'Гласные ответа' },
-];
-const sequenceOptions = [{ value: 'true', label: 'Да' }, { value: 'false', label: 'Нет' }];
-const presets: Record<string, QuestionSettings> = {
-  artist_by_track: { ask: 'song', answer: 'artist.name', tip: 'none' },
-  artist_initial: { ask: 'song', answer: 'artist.name', tip: 'first_letter' },
-  track_vowels: { ask: 'song', answer: 'song.name', tip: 'answer_vowels' },
-  artist_by_cover: { ask: 'album.cover', answer: 'artist.name', tip: 'none' },
-  artist_by_logo: { ask: 'artist_photo', answer: 'artist.name', tip: 'none' },
-  artist_by_albums: { ask: 'album.list', answer: 'artist.name', tip: 'none' },
-  artist_cities: { ask: 'song', answer: 'artist.name', tip: 'none', snake_rule: true },
-  artist_growth: { ask: 'song', answer: 'artist.name', tip: 'none', stairs_rule: true },
-  artist_alphabet: { ask: 'song', answer: 'artist.name', tip: 'none', alphabet_rule: true },
-};
+const scopes = [{ value: 'artist', label: 'Теги исполнителя' }, { value: 'material', label: 'Теги материала вопроса' }];
+const roundLabel = (round: Round, index: number) => round.name.trim() || `Раунд ${index + 1}`;
+const includesLabel = (tags?: { in?: string[]; ex?: string[] }) =>
+  [tags?.in?.join(' + '), tags?.ex?.length ? `без ${tags.ex.join(', ')}` : ''].filter(Boolean).join(' · ') || 'Любые теги';
 
-function TagFilter({ value, onChange, options }: { value?: Tags; onChange?: (tags?: Tags) => void; options: TagOptions }) {
-  return <Space orientation="vertical" style={{ width: '100%' }}>
-    <Checkbox checked={value !== undefined} onChange={event => onChange?.(event.target.checked ? {} : undefined)}>Свои теги</Checkbox>
-    {value !== undefined && <>
-      <Select mode="multiple" aria-label="Обязательные теги" placeholder="Обязательные теги" value={value.in ?? []}
-        options={options} showSearch={{ optionFilterProp: 'label' }} style={{ width: '100%' }}
-        onChange={tags => onChange?.({ ...value, in: tags })} />
-      <Select mode="multiple" aria-label="Исключённые теги" placeholder="Исключённые теги" value={value.ex ?? []}
-        options={options} showSearch={{ optionFilterProp: 'label' }} style={{ width: '100%' }}
-        onChange={tags => onChange?.({ ...value, ex: tags })} />
-    </>}
-  </Space>;
-}
-
-function QuestionFields({ path, options }: { path: Path; options: TagOptions }) {
-  return <>
-    <Row gutter={[12, 0]}>
-      <Col xs={24} sm={8}><Form.Item name={[...path, 'ask']} label="Материал">
-        <Select allowClear placeholder="Наследовать" options={media} />
-      </Form.Item></Col>
-      <Col xs={24} sm={8}><Form.Item name={[...path, 'answer']} label="Что угадать">
-        <Select allowClear placeholder="Наследовать" options={answers} />
-      </Form.Item></Col>
-      <Col xs={24} sm={8}><Form.Item name={[...path, 'difficulty']} label="Сложность подбора">
-        <Select allowClear placeholder="Наследовать" options={difficulties} />
-      </Form.Item></Col>
-    </Row>
-    <Form.Item name={[...path, 'tags']} label="Теги материала вопроса"><TagFilter options={options} /></Form.Item>
-    <Collapse size="small" items={[{ key: 'more', label: 'Подсказка, время, годы и правила', children: <>
-      <Form.Item name={[...path, 'prompt']} label="Текст вопроса"><Input placeholder="Например, «Назовите исполнителя»" /></Form.Item>
-      <Form.Item name={[...path, 'tip']} label="Подсказка"><Select allowClear placeholder="Наследовать" options={hints} /></Form.Item>
-      <Row gutter={12}>
-        <Col xs={24} sm={12}><Form.Item name={[...path, 'timing', 'guess']} label="На вопрос, сек." help="Для трека это максимальная длина отрывка">
-          <InputNumber min={1} precision={0} placeholder="Наследовать" style={{ width: '100%' }} />
-        </Form.Item></Col>
-        <Col xs={24} sm={12}><Form.Item name={[...path, 'timing', 'last']} label="Дополнительное время, сек.">
-          <InputNumber min={0} precision={0} placeholder="Наследовать" style={{ width: '100%' }} />
-        </Form.Item></Col>
-      </Row>
-      <Row gutter={12}>
-        <Col xs={24} sm={12}><Form.Item name={[...path, 'year', 's']} label="Год выпуска с">
-          <InputNumber min={0} max={9999} precision={0} placeholder="0 — без границы" style={{ width: '100%' }} />
-        </Form.Item></Col>
-        <Col xs={24} sm={12}><Form.Item name={[...path, 'year', 't']} label="Год выпуска по">
-          <InputNumber min={0} max={9999} precision={0} placeholder="0 — без границы" style={{ width: '100%' }} />
-        </Form.Item></Col>
-      </Row>
-      <Row gutter={12}>
-        {([['snake_rule', 'На последнюю букву'], ['stairs_rule', 'На вырост'], ['alphabet_rule', 'По алфавиту']] as const).map(([key, label]) =>
-          <Col key={key} xs={24} sm={8}><Form.Item name={[...path, key]} label={label}
-            getValueProps={(value?: boolean) => ({ value: value === undefined ? undefined : String(value) })}
-            normalize={(value?: string) => value === undefined ? undefined : value === 'true'}>
-            <Select allowClear placeholder="Наследовать" options={sequenceOptions} />
-          </Form.Item></Col>)}
-      </Row>
-    </> }]} />
-  </>;
-}
-
-function Variants({ name, options, order }: { name: Path; options: TagOptions; order: Order }) {
-  return <Form.List name={name}>{(fields, { add, remove, move }) => <>
-    <Collapse size="small" items={fields.map((field, index) => ({
-      key: field.key,
-      label: `Вариант ${index + 1}`,
-      extra: <Space onClick={event => event.stopPropagation()}>
-        <Button size="small" type="text" aria-label="Поднять вариант" icon={<ArrowUpOutlined />} disabled={index === 0} onClick={() => move(index, index - 1)} />
-        <Button size="small" type="text" aria-label="Опустить вариант" icon={<ArrowDownOutlined />} disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} />
-        <Button size="small" type="text" danger aria-label="Убрать вариант" icon={<DeleteOutlined />} onClick={() => remove(field.name)} />
-      </Space>,
-      children: <>
-        {order !== 'one-by-one' && <Form.Item name={[field.name, order === 'shuffle' ? 'count' : 'probability']}
-          label={order === 'shuffle' ? 'Вопросов' : 'Вероятность, %'}>
-          <InputNumber min={1} max={100} precision={0} />
-        </Form.Item>}
-        <QuestionFields path={[field.name]} options={options} />
-      </>,
-    }))} />
-    <Button type="dashed" icon={<PlusOutlined />} style={{ marginTop: 8 }} onClick={() => add({})}>Добавить вариант</Button>
-  </>}</Form.List>;
-}
-
-function RoundFields({ index, round, form, options, order }: {
-  index: number; round?: Round; form: FormInstance<QuizSettings>; options: TagOptions; order: Order;
+function RoundEditor({ round, selection, selections, difficulty, index, length, change, move, duplicate, remove, editSelection }: {
+  round: Round; selection: Selection; selections: Selection[]; difficulty: string; index: number; length: number;
+  change: (patch: Partial<Round>) => void; move: (offset: number) => void; duplicate: () => void; remove: () => void; editSelection: () => void;
 }) {
-  const path = ['rounds', index] as const;
-  return <>
-    <Row gutter={12}>
-      <Col xs={24} sm={17}><Form.Item name={[index, 'name']} label="Название раунда"><Input /></Form.Item></Col>
-      <Col xs={24} sm={7}><Form.Item name={[index, 'question_num']} label="Вопросов">
-        <InputNumber min={1} max={100} placeholder="10" precision={0} style={{ width: '100%' }} />
-      </Form.Item></Col>
-    </Row>
-    <Form.Item name={[index, 'desc']} label="Инструкция перед раундом"><Input.TextArea autoSize /></Form.Item>
-    <Form.Item name={[index, 'shuffling']} label="Порядок вариантов">
-      <Select allowClear placeholder="Как в пакете" options={orders} />
-    </Form.Item>
-    <Collapse size="small" items={[
-      { key: 'defaults', label: 'Настройки вопросов раунда', children: <QuestionFields path={[index, 'defaults']} options={options} /> },
-      { key: 'variants', label: 'Варианты вопросов раунда', children: <>
-        <Checkbox checked={round?.maps !== undefined}
-          onChange={event => form.setFieldValue([...path, 'maps'], event.target.checked ? [] : undefined)}>Свои варианты</Checkbox>
-        {round?.maps !== undefined && <Variants name={[index, 'maps']} options={options} order={round.shuffling ?? order} />}
-      </> },
-    ]} />
-  </>;
+  const config = round.defaults;
+  const changeConfig = (patch: Partial<QuestionSettings>) => change({ defaults: { ...config, ...patch } });
+  const format = (Object.entries(formats).find(([, item]) =>
+    item.ask === (config.ask ?? 'song') && item.answer === (config.answer ?? 'artist.name'))?.[0] ?? 'artist') as keyof typeof formats;
+  const activeRule = rules.find(item => config[item.value])?.value;
+  const mediaWithoutYear = format === 'photo';
+  return <section className="quiz-editor-section" aria-label="Настройки выбранного раунда">
+    <Flex className="quiz-editor-head" align="center" justify="space-between" wrap>
+      <Typography.Title level={5}>Раунд {index + 1}</Typography.Title>
+      <Space wrap>
+        <Button size="small" icon={<ArrowUpOutlined />} aria-label="Поднять раунд" disabled={index === 0} onClick={() => move(-1)} />
+        <Button size="small" icon={<ArrowDownOutlined />} aria-label="Опустить раунд" disabled={index === length - 1} onClick={() => move(1)} />
+        <Button size="small" icon={<CopyOutlined />} disabled={length >= 10} onClick={duplicate}>Дублировать</Button>
+        {length > 1 && <Popconfirm title="Убрать этот раунд?" onConfirm={remove}>
+          <Button size="small" icon={<DeleteOutlined />} aria-label="Убрать раунд" />
+        </Popconfirm>}
+      </Space>
+    </Flex>
+    <div className="quiz-editor-grid">
+      <label className="quiz-field">Название раунда<Input value={round.name} onChange={event => change({ name: event.target.value })} /></label>
+      <label className="quiz-field">Инструкция перед раундом<Input value={round.desc ?? ''} onChange={event => change({ desc: event.target.value })} /></label>
+    </div>
+    <div className="quiz-editor-group">
+      <Typography.Title level={5}>Вопросы</Typography.Title>
+      <div className="quiz-editor-grid">
+        <label className="quiz-field">Что угадываем
+          <Select aria-label="Что угадываем" value={format} options={Object.entries(formats).map(([value, item]) => ({ value, label: item.label }))}
+            onChange={(value: keyof typeof formats) => {
+              const { ask, answer } = formats[value];
+              changeConfig({ ask, answer });
+            }} />
+        </label>
+        <label className="quiz-field">Сложность раунда
+          <Select aria-label="Сложность раунда" value={config.difficulty ?? ''}
+            options={[{ value: '', label: `Как в пакете · ${difficultyLabels[difficulty]}` }, ...difficulties]}
+            onChange={value => changeConfig({ difficulty: value || undefined })} />
+        </label>
+        <label className="quiz-field">Количество вопросов
+          <InputNumber min={1} max={100} precision={0} value={round.question_num} onChange={value => value !== null && change({ question_num: value })} />
+        </label>
+        <label className="quiz-field">{format === 'artist' || format === 'track' ? 'Отрывок, сек.' : 'На вопрос, сек.'}
+          <InputNumber min={1} precision={0} value={config.timing?.guess ?? 30}
+            onChange={value => value !== null && changeConfig({ timing: { ...config.timing, guess: value } })} />
+        </label>
+        {config.timing?.last !== undefined && <label className="quiz-field">Дополнительное время, сек.
+          <InputNumber min={0} precision={0} value={config.timing.last}
+            onChange={value => changeConfig({ timing: { ...config.timing, last: value ?? undefined } })} />
+        </label>}
+        {config.prompt !== undefined && <label className="quiz-field">Текст вопроса
+          <Input value={config.prompt} onChange={event => changeConfig({ prompt: event.target.value })} />
+        </label>}
+        {!!config.tip && config.tip !== 'none' && <Flex align="end" gap={4} wrap>
+          <label className="quiz-field quiz-grow">Подсказка<Select aria-label="Подсказка" options={hints} value={config.tip}
+            onChange={tip => changeConfig({ tip })} /></label>
+          <Button type="text" onClick={() => changeConfig({ tip: 'none' })}>Убрать подсказку</Button>
+        </Flex>}
+        {activeRule && <Flex align="end" gap={4} wrap>
+          <label className="quiz-field quiz-grow">Правило<Select aria-label="Правило" options={[...rules]} value={activeRule}
+            onChange={value => changeConfig({ snake_rule: value === 'snake_rule', stairs_rule: value === 'stairs_rule', alphabet_rule: value === 'alphabet_rule' })} /></label>
+          <Button type="text" onClick={() => changeConfig({ snake_rule: false, stairs_rule: false, alphabet_rule: false })}>Убрать правило</Button>
+        </Flex>}
+      </div>
+      <Space wrap className="quiz-inline-actions">
+        {(!config.tip || config.tip === 'none') && <Button type="link" icon={<PlusOutlined />} onClick={() => changeConfig({ tip: 'first_letter' })}>Подсказка</Button>}
+        {!activeRule && <Button type="link" icon={<PlusOutlined />} onClick={() => changeConfig({ snake_rule: true })}>Правило</Button>}
+        {config.timing?.last === undefined && <Button type="link" icon={<PlusOutlined />}
+          onClick={() => changeConfig({ timing: { ...config.timing, last: 5 } })}>Дополнительное время</Button>}
+        {config.prompt === undefined && <Button type="link" icon={<PlusOutlined />} onClick={() => changeConfig({ prompt: '' })}>Свой текст вопроса</Button>}
+      </Space>
+    </div>
+    <div className="quiz-editor-group">
+      <Flex className="quiz-editor-head" align="center" justify="space-between" wrap>
+        <Typography.Title level={5}>Музыка раунда</Typography.Title>
+        <Button type="link" onClick={editSelection}>Настроить подборку</Button>
+      </Flex>
+      <Select aria-label="Подборка музыки" value={selection.id} options={selections.map(item => ({ value: item.id, label: item.name }))}
+        onChange={selection_id => change({ selection_id })} style={{ width: '100%' }} />
+      <div className="quiz-selection-summary">
+        <Typography.Text type="secondary">{scopes.find(item => item.value === selection.tag_scope)?.label}
+          {selection.maps.length > 1 && ` · ${orders.find(item => item.value === selection.shuffling)?.label}`}</Typography.Text>
+        <ul>{selection.maps.map((item, index) => {
+          const count = variantCount(round, selection, index);
+          return <li key={index}>{count === undefined ? `${item.probability ?? item.posibility ?? 0}%` : count} · {includesLabel(item.tags)}</li>;
+        })}</ul>
+      </div>
+      {!mediaWithoutYear && <>
+        {config.year && <div className="quiz-editor-grid">
+          <label className="quiz-field">Год выпуска с<InputNumber min={0} max={9999} precision={0} value={config.year.s}
+            onChange={value => changeConfig({ year: { ...config.year, s: value ?? undefined } })} /></label>
+          <label className="quiz-field">Год выпуска по<InputNumber min={0} max={9999} precision={0} value={config.year.t}
+            onChange={value => changeConfig({ year: { ...config.year, t: value ?? undefined } })} /></label>
+        </div>}
+        <Button type="link" icon={config.year ? undefined : <PlusOutlined />} onClick={() => changeConfig({ year: config.year ? undefined : {} })}>
+          {config.year ? 'Убрать годы' : 'Годы выпуска'}
+        </Button>
+      </>}
+    </div>
+  </section>;
 }
 
-function initialQuiz(template?: QuizTemplate): QuizSettings {
-  if (!template) return { rounds: [{ question_num: 10 }] };
-  const { rounds, description, desc, ...settings } = template.settings;
-  return {
-    ...settings,
-    description: description || desc,
-    rounds: rounds.map(({ name, desc, question_num, defaults, shuffling, maps, ...direct }) => ({
-      name, desc, question_num, shuffling, maps, defaults: { ...direct, ...defaults },
-    })),
-  };
+function SelectionEditor({ selection, tags, used, change, locked }: {
+  selection: Selection; tags: TagOptions; used: number; change: (patch: Partial<Selection>) => void; locked: boolean;
+}) {
+  return <section className="quiz-editor-section" aria-label="Настройки подборки">
+    <Flex className="quiz-editor-head" align="center" justify="space-between" wrap>
+      <Typography.Title level={5}>{selection.name}</Typography.Title>
+      <Typography.Text type="secondary">Раундов с этой подборкой · {used}</Typography.Text>
+    </Flex>
+    <div className="quiz-editor-grid">
+      {!locked && <label className="quiz-field">Название подборки<Input value={selection.name}
+        onChange={event => change({ name: event.target.value })} /></label>}
+      <label className="quiz-field">Где искать теги<Select aria-label="Где искать теги" options={scopes} value={selection.tag_scope}
+        onChange={tag_scope => change({ tag_scope, maps: selection.maps.map(({ tag_scope: _scope, ...variant }) => {
+          void _scope;
+          return variant;
+        }) })} /></label>
+      {selection.maps.length > 1 && <label className="quiz-field">Порядок вариантов
+        <Select<Order> aria-label="Порядок вариантов" value={selection.shuffling}
+          options={orders} onChange={shuffling => change({ shuffling })} />
+      </label>}
+    </div>
+    {selection.maps.length > 1 && selection.shuffling === 'blocks' && <Typography.Text type="secondary">
+      Сначала вопросы первого варианта, затем второго и следующих.
+    </Typography.Text>}
+    {selection.maps.map((item, index) => {
+      const { tags: included, count, probability, posibility, ...details } = item;
+      const patchVariant = (patch: Partial<typeof item>) => change({ maps: selection.maps.map((value, i) => i === index ? { ...value, ...patch } : value) });
+      return <div key={index} className="quiz-editor-group">
+        <Flex className="quiz-editor-head" align="center" justify="space-between" wrap>
+          <Typography.Title level={5}>Вариант {index + 1}</Typography.Title>
+          {selection.maps.length > 1 && <Popconfirm title="Убрать вариант из подборки?" onConfirm={() => {
+            const maps = selection.maps.filter((_, i) => i !== index);
+            change({ maps, shuffling: maps.length === 1 ? 'one-by-one' : selection.shuffling });
+          }}>
+            <Button type="text" icon={<DeleteOutlined />} aria-label={`Убрать вариант ${index + 1}`} />
+          </Popconfirm>}
+        </Flex>
+        <div className="quiz-editor-grid">
+          <label className="quiz-field">Включить теги
+            <Select mode="multiple" aria-label={`Включить теги в варианте ${index + 1}`} options={tags} value={included?.in ?? []}
+              placeholder="Любые теги" showSearch={{ optionFilterProp: 'label' }} onChange={values => patchVariant({ tags: { ...included, in: values } })} />
+          </label>
+          <label className="quiz-field">Исключить теги
+            <Select mode="multiple" aria-label={`Исключить теги в варианте ${index + 1}`} options={tags} value={included?.ex ?? []}
+              placeholder="Без исключений" showSearch={{ optionFilterProp: 'label' }} onChange={values => patchVariant({ tags: { ...included, ex: values } })} />
+          </label>
+          {selection.shuffling === 'shuffle' && <label className="quiz-field">Вопросов по квоте
+            <InputNumber min={1} max={100} value={count} onChange={value => patchVariant({ count: value ?? undefined })} />
+          </label>}
+          {selection.shuffling === 'random' && <label className="quiz-field">Вероятность, %
+            <InputNumber min={1} max={100} value={probability ?? posibility} onChange={value => patchVariant({ probability: value ?? undefined })} />
+          </label>}
+        </div>
+        {Object.values(details).some(value => value != null) && <Flex align="center" gap={4} wrap>
+          <Typography.Text type="secondary">Этот вариант переопределяет настройки вопроса из старого шаблона.</Typography.Text>
+          <Button type="link" onClick={() => change({
+            maps: selection.maps.map((value, i) => i === index ? { tags: included, count, probability, posibility } : value),
+          })}>Использовать настройки раунда</Button>
+        </Flex>}
+      </div>;
+    })}
+    <Button className="quiz-inline-actions" icon={<PlusOutlined />} onClick={() => change({ maps: [...selection.maps, { tags: {} }] })}
+      disabled={selection.maps.length >= 100}>Добавить вариант</Button>
+  </section>;
 }
 
-function Editor({ template, options, onClose }: { template?: QuizTemplate; options: TagOptions; onClose: () => void }) {
-  const [form] = Form.useForm<QuizSettings>();
-  const [nameForm] = Form.useForm<{ name: string }>();
-  const [naming, setNaming] = useState(false);
-  const [editingTemplate, setEditingTemplate] = useState(template);
-  const [coverFiles, setCoverFiles] = useState<UploadFile[]>([]);
+export function QuizTemplateEditor({ options, onClose, onCreated }: {
+  options: TagOptions; onClose: () => void; onCreated: (id: string) => void;
+}) {
   const { message } = App.useApp();
   const client = useQueryClient();
-  const generation = useAction();
+  const [draft, setDraft] = useState<QuizDraft>();
+  const [list, setList] = useState(true);
+  const [template, setTemplate] = useState<QuizTemplate>();
+  const [page, setPage] = useState<'rounds' | 'selections'>('rounds');
+  const [index, setIndex] = useState(0);
+  const [selectionId, setSelectionId] = useState('');
+  const [pendingSelections, setPendingSelections] = useState<string[]>([]);
+  const [details, setDetails] = useState(false);
+  const [files, setFiles] = useState<UploadFile[]>([]);
+  const [naming, setNaming] = useState(false);
+  const [form] = Form.useForm<{ name: string; choose: boolean }>();
+  const templates = useQuery({
+    queryKey: ['quiz-templates'],
+    queryFn: ({ signal }) => request<QuizTemplate[]>('/quiz-templates', { signal }),
+  });
+  const generation = useMutation({
+    mutationFn: ({ settings, cover }: { settings: QuizSettings; cover?: File }) =>
+      save<{ id: string }>('/quiz-packs', 'POST', packBody(settings, cover)),
+    onSuccess: async pack => {
+      void message.success('Пакет создан');
+      await client.invalidateQueries({ queryKey: ['quiz-packs'] });
+      onCreated(pack.id);
+    },
+  });
   const templateSave = useMutation({
     mutationFn: ({ name, settings, id }: { name: string; settings: QuizSettings; id?: string }) =>
       save<QuizTemplate>(id ? `/quiz-templates/${id}` : '/quiz-templates', id ? 'PATCH' : 'POST', { name, settings }),
     onSuccess: saved => {
-      setEditingTemplate(saved);
+      setTemplate(saved);
       setNaming(false);
       void client.invalidateQueries({ queryKey: ['quiz-templates'] });
       void message.success('Шаблон сохранён');
     },
   });
-  const order = (Form.useWatch('shuffling', { form, preserve: true }) as Order | undefined) ?? 'one-by-one';
-  const rounds = Form.useWatch('rounds', { form, preserve: true }) as Round[] | undefined;
-  const total = rounds?.reduce((sum, round) => sum + (round.question_num ?? 10), 0);
+  const saving = generation.isPending || templateSave.isPending;
 
-  async function settings() {
-    return form.validateFields().then(() => form.getFieldsValue(true), () => null);
-  }
-
-  async function generate() {
-    const values = await settings();
-    if (!values) return;
-    if (!values.name?.trim()) {
-      form.setFields([{ name: 'name', errors: ['Введите название пакета'] }]);
-      form.scrollToField('name', { focus: true });
+  function open(source?: QuizTemplate, quick = false) {
+    generation.reset();
+    const config = editQuiz(source?.settings, source?.name);
+    if (quick && source && !source.settings.choose_tags_on_launch) {
+      generation.mutate({ settings: packSettings(config) });
       return;
     }
-    let body: unknown = values;
-    const cover = coverFiles[0]?.originFileObj;
-    if (cover) {
-      const data = new FormData();
-      data.append('pack', JSON.stringify(values));
-      data.append('cover', cover);
-      body = data;
+    const needsTags = quick ? [...new Set(config.rounds.map(round => round.selection_id))] : [];
+    setDraft(config);
+    setList(false);
+    setTemplate(source);
+    setIndex(0);
+    setSelectionId(needsTags[0] || config.rounds[0].selection_id);
+    setPendingSelections(needsTags);
+    setPage(needsTags.length ? 'selections' : 'rounds');
+    setDetails(false);
+    setFiles([]);
+  }
+
+  function generate(config: QuizDraft) {
+    if (!config.name.trim()) {
+      void message.warning('Введите название пакета');
+      return;
     }
-    templateSave.reset();
-    generation.mutate({ path: '/quiz-packs', body }, { onSuccess: onClose });
+    generation.mutate({ settings: packSettings(config), cover: getCover(files) });
   }
 
-  async function saveTemplate(name: string, id?: string) {
-    const values = await settings();
-    if (!values) return;
+  if (list || !draft) return <Modal open onCancel={saving ? undefined : onClose} footer={null} title="Создать квиз-пакет" width={640}>
+    <Failure error={templates.error || generation.error} />
+    <Space wrap>
+      <Button icon={<PlusOutlined />} disabled={saving} onClick={() => open()}>С нуля</Button>
+      {draft && <Button disabled={saving} onClick={() => setList(false)}>Вернуться к текущему пакету</Button>}
+    </Space>
+    {templates.isPending ? <div className="quiz-editor-group"><Spin aria-label="Загружаем шаблоны" /></div> :
+      templates.data?.map(item => <Flex key={item.id} className="quiz-editor-group" align="center" justify="space-between" gap={8} wrap>
+        <div><Typography.Text strong>{item.name}</Typography.Text>
+          <div className="muted">Раундов · {item.settings.rounds.length}{item.settings.choose_tags_on_launch ? ' · теги при запуске' : ''}</div>
+        </div>
+        <Space wrap>
+          <Button disabled={saving} onClick={() => open(item)}>Настроить</Button>
+          <Button type="primary" loading={generation.isPending && generation.variables.settings.name === (item.settings.name?.trim() || item.name)}
+            disabled={saving} onClick={() => open(item, true)}>Создать</Button>
+        </Space>
+      </Flex>)}
+  </Modal>;
+
+  const round = draft.rounds[index];
+  const selection = draft.selections.find(item => item.id === (page === 'rounds' ? round.selection_id : selectionId)) ?? draft.selections[0];
+  const used = draft.rounds.filter(item => item.selection_id === selection.id).length;
+  const choosing = pendingSelections.length > 0;
+  const change = (patch: Partial<QuizDraft>) => setDraft({ ...draft, ...patch });
+  const changeRound = (patch: Partial<Round>) => change({ rounds: draft.rounds.map((item, i) => i === index ? { ...item, ...patch } : item) });
+  const changeSelection = (patch: Partial<Selection>) => change({ selections: draft.selections.map(item => item.id === selection.id ? { ...item, ...patch } : item) });
+  function move(offset: number) {
+    if (!draft) return;
+    const other = index + offset;
+    if (other < 0 || other >= draft.rounds.length) return;
+    const rounds = [...draft.rounds];
+    [rounds[index], rounds[other]] = [rounds[other], rounds[index]];
+    change({ rounds });
+    setIndex(other);
+  }
+  function applySelection() {
+    const rest = pendingSelections.slice(1);
+    if (rest.length) {
+      setSelectionId(rest[0]);
+      setPendingSelections(rest);
+    } else {
+      setPendingSelections([]);
+      setPage('rounds');
+      if (draft) generate(draft);
+    }
+  }
+  function toTemplates() {
     generation.reset();
-    templateSave.mutate({ name, settings: values, id });
+    if (pendingSelections.length) {
+      setDraft(undefined);
+      setPendingSelections([]);
+    }
+    setList(true);
   }
-
   return <>
-    <Modal open width={880} title="Составить квиз-пакет" onCancel={onClose} footer={
-      <Space wrap>
-        {editingTemplate && <Button loading={templateSave.isPending && !naming} disabled={generation.isPending}
-          onClick={() => void saveTemplate(editingTemplate.name, editingTemplate.id)}>Обновить шаблон</Button>}
-        <Button disabled={templateSave.isPending || generation.isPending} onClick={() => {
-          templateSave.reset();
-          setNaming(true);
-        }}>Сохранить как шаблон</Button>
-        <Button type="primary" loading={generation.isPending} disabled={templateSave.isPending} onClick={() => void generate()}>Создать пакет</Button>
-      </Space>
-    }>
-      <Failure error={generation.error ?? (naming ? null : templateSave.error)} />
-      <Form form={form} layout="vertical" initialValues={initialQuiz(template)} onValuesChange={changed => {
-        if ('name' in changed) form.setFields([{ name: 'name', errors: [] }]);
-      }}>
-        <Form.Item name="name" label="Название пакета"><Input /></Form.Item>
-        <Form.Item name="description" label="Описание пакета"><Input.TextArea autoSize /></Form.Item>
-        <Row gutter={12}>
-          <Col xs={24} sm={12}><Form.Item name="tags" label="Теги пакета">
-            <Select mode="multiple" options={options} showSearch={{ optionFilterProp: 'label' }} />
-          </Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item name="artist_tag" label="Тег исполнителей">
-            <Select allowClear options={options} showSearch={{ optionFilterProp: 'label' }} />
-          </Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item name="difficulty" label="Сложность пакета">
-            <Select allowClear placeholder="Средняя" options={difficulties} />
-          </Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item label="Обложка пакета">
-            <Upload accept="image/*" maxCount={1} fileList={coverFiles} beforeUpload={() => false} onChange={({ fileList }) => setCoverFiles(fileList)}>
-              <Button>Выбрать изображение</Button>
-            </Upload>
-          </Form.Item></Col>
-        </Row>
-        <Collapse items={[
-          { key: 'defaults', label: 'Общие настройки вопросов', children: <QuestionFields path={['defaults']} options={options} /> },
-          { key: 'variants', label: 'Общие варианты вопросов', children: <>
-            <Form.Item name="shuffling" label="Порядок вариантов"><Select allowClear placeholder="По очереди" options={orders} /></Form.Item>
-            <Variants name={['maps']} options={options} order={order} />
-          </> },
-        ]} />
-        <Typography.Title level={5}>Раунды{total !== undefined ? ` · ${total} вопросов` : ''}</Typography.Title>
-        <Form.List name="rounds" rules={[{ validator: (_, items?: Round[]) =>
-          items?.length ? Promise.resolve() : Promise.reject(new Error('Добавьте хотя бы один раунд')) }]}>
-          {(fields, { add, remove, move }, { errors }) => <>
-            <Collapse items={fields.map((field, index) => ({
-              key: field.key,
-              label: rounds?.[index]?.name || `Раунд ${index + 1}`,
-              extra: <Space onClick={event => event.stopPropagation()}>
-                <Button size="small" type="text" aria-label="Поднять раунд" icon={<ArrowUpOutlined />} disabled={index === 0} onClick={() => move(index, index - 1)} />
-                <Button size="small" type="text" aria-label="Опустить раунд" icon={<ArrowDownOutlined />} disabled={index === fields.length - 1} onClick={() => move(index, index + 1)} />
-                <Button size="small" type="text" danger aria-label="Убрать раунд" icon={<DeleteOutlined />} onClick={() => remove(index)} />
-              </Space>,
-              children: <RoundFields index={field.name} round={rounds?.[index]} form={form} options={options} order={order} />,
-            }))} />
-            <Form.ErrorList errors={errors} />
-            <Dropdown menu={{
-              items: [{ key: 'empty', label: 'Пустой раунд' }, ...Object.keys(presets).map(key => ({ key, label: ruleFor(key).name }))],
-              onClick: ({ key }) => add(key === 'empty' ? { question_num: 10 } : {
-                name: ruleFor(key).name, desc: ruleFor(key).instructions, question_num: 10, defaults: presets[key],
-              }),
-            }}>
-              <Button type="dashed" icon={<PlusOutlined />} disabled={fields.length >= 10} style={{ marginTop: 8 }}>Добавить раунд</Button>
-            </Dropdown>
+    <Modal open width={940} title={choosing ? 'Подберите музыку для этого пакета' : 'Редактор квиз-пакета'}
+      onCancel={saving ? undefined : onClose} footer={<Flex align="center" justify="space-between" gap={8} wrap>
+        <Typography.Text type="secondary">
+          {choosing ? `Осталось подборок · ${pendingSelections.length}` :
+            `Раундов ${draft.rounds.length} · Вопросов ${draft.rounds.reduce((sum, item) => sum + item.question_num, 0)}`}
+        </Typography.Text>
+        <Space wrap>
+          {choosing ? <><Button onClick={toTemplates}>Отмена</Button><Button type="primary" onClick={applySelection}>
+            {pendingSelections.length === 1 ? 'Создать пакет' : 'Следующая подборка'}
+          </Button></> : <>
+            <Button disabled={saving} onClick={() => {
+              templateSave.reset();
+              form.setFieldsValue({ name: '', choose: template?.settings.choose_tags_on_launch ?? false });
+              setNaming(true);
+            }}>Сохранить как шаблон</Button>
+            <Button type="primary" loading={generation.isPending} disabled={templateSave.isPending} onClick={() => generate(draft)}>Создать пакет</Button>
           </>}
-        </Form.List>
-      </Form>
+        </Space>
+      </Flex>}>
+      <Failure error={generation.error || (!naming ? templateSave.error : null)} />
+      {choosing ? <Alert showIcon type="info" title="Теги можно изменить для этого запуска. Сохранённый шаблон сохранит свои настройки." /> : <>
+        <div className="quiz-editor-grid">
+          <label className="quiz-field">Название пакета<Input value={draft.name} onChange={event => change({ name: event.target.value })} /></label>
+          <label className="quiz-field">Сложность пакета<Select aria-label="Сложность пакета" options={difficulties} value={draft.difficulty}
+            onChange={difficulty => change({ difficulty })} /></label>
+        </div>
+        <Button type="link" onClick={() => setDetails(!details)} aria-expanded={details}>
+          {details ? 'Свернуть оформление' : 'Обложка и описание'}
+        </Button>
+        {details && <div className="quiz-editor-grid quiz-appearance">
+          <label className="quiz-field">Описание пакета<Input.TextArea value={draft.description}
+            onChange={event => change({ description: event.target.value })} autoSize={{ minRows: 2 }} /></label>
+          <PackCoverField files={files} onChange={setFiles} />
+        </div>}
+        {draft.artist_tag && <label className="quiz-field quiz-appearance">Общий тег исполнителя из старого шаблона
+          <Select allowClear aria-label="Общий тег исполнителя из старого шаблона" options={options} value={draft.artist_tag}
+            onChange={artist_tag => change({ artist_tag })} />
+        </label>}
+        <Flex className="quiz-editor-nav" justify="space-between" gap={8} wrap>
+          <Space wrap>
+            <Button type={page === 'rounds' ? 'primary' : 'default'} onClick={() => setPage('rounds')}>Раунды</Button>
+            <Button type={page === 'selections' ? 'primary' : 'default'} onClick={() => setPage('selections')}>Подборки</Button>
+          </Space>
+          <Button type="text" disabled={saving} onClick={toTemplates}>Шаблоны</Button>
+        </Flex>
+      </>}
+      <div className={choosing ? 'quiz-editor-layout quiz-editor-single' : 'quiz-editor-layout'}>
+        {!choosing && <aside className="quiz-editor-section" aria-label={page === 'rounds' ? 'Порядок раундов' : 'Подборки музыки'}>
+          {page === 'rounds' ? <>
+            {draft.rounds.map((item, i) => <Button key={item.id} block className="quiz-editor-choice" type={index === i ? 'primary' : 'text'}
+              aria-current={index === i} onClick={() => setIndex(i)}>
+              <span>{i + 1}. {roundLabel(item, i)}</span><small>{difficultyLabels[item.defaults.difficulty || draft.difficulty]} · {item.question_num} вопр.</small>
+            </Button>)}
+            <Button type="link" icon={<PlusOutlined />} disabled={draft.rounds.length >= 10} onClick={() => {
+              change({ rounds: [...draft.rounds, newRound(round.selection_id)] });
+              setIndex(draft.rounds.length);
+            }}>Добавить раунд</Button>
+          </> : <>
+            {draft.selections.map(item => <Button key={item.id} block className="quiz-editor-choice" type={selection.id === item.id ? 'primary' : 'text'}
+              aria-current={selection.id === item.id} onClick={() => setSelectionId(item.id)}>
+              <span>{item.name || 'Подборка без названия'}</span><small>Раундов · {draft.rounds.filter(round => round.selection_id === item.id).length}</small>
+            </Button>)}
+            <Button type="link" icon={<PlusOutlined />} onClick={() => {
+              const item = newSelection();
+              change({ selections: [...draft.selections, item] });
+              setSelectionId(item.id);
+            }}>Новая подборка</Button>
+            {used === 0 && <Popconfirm title="Удалить подборку?" onConfirm={() => {
+              const selections = draft.selections.filter(item => item.id !== selection.id);
+              change({ selections });
+              setSelectionId(selections[0].id);
+            }}><Button type="text" danger>Удалить подборку</Button></Popconfirm>}
+          </>}
+        </aside>}
+        {page === 'rounds' ?
+          <RoundEditor round={round} selection={selection} selections={draft.selections} difficulty={draft.difficulty}
+            index={index} length={draft.rounds.length} change={changeRound} move={move}
+            duplicate={() => {
+              const rounds = [...draft.rounds];
+              rounds.splice(index + 1, 0, { ...round, id: crypto.randomUUID() });
+              change({ rounds });
+              setIndex(index + 1);
+            }}
+            remove={() => {
+              change({ rounds: draft.rounds.filter((_, i) => i !== index) });
+              setIndex(Math.min(index, draft.rounds.length - 2));
+            }}
+            editSelection={() => {
+              setSelectionId(round.selection_id);
+              setPage('selections');
+            }} /> :
+          <SelectionEditor selection={selection} tags={options} used={used} change={changeSelection} locked={choosing} />}
+      </div>
     </Modal>
-    {naming && <Modal open title="Сохранить шаблон" onCancel={() => { templateSave.reset(); setNaming(false); }}
-      onOk={() => nameForm.submit()} okText="Сохранить" confirmLoading={templateSave.isPending}>
+    {naming && <Modal open title="Сохранить шаблон" onCancel={() => setNaming(false)}
+      footer={<Space wrap>
+        {template && <Button disabled={templateSave.isPending} onClick={() =>
+          templateSave.mutate({ id: template.id, name: template.name, settings: packSettings(draft, form.getFieldValue('choose')) })}>Обновить «{template.name}»</Button>}
+        <Button type="primary" loading={templateSave.isPending} onClick={() => form.submit()}>Сохранить новый</Button>
+      </Space>}>
       <Failure error={templateSave.error} />
-      <Form form={nameForm} name="quiz-template-name" layout="vertical" clearOnDestroy onFinish={({ name }) => void saveTemplate(name)}>
-        <Form.Item name="name" label="Название шаблона" rules={[{ required: true, whitespace: true }]}>
-          <Input autoFocus />
+      <Form form={form} name="quiz-template-name" layout="vertical" clearOnDestroy onFinish={({ name, choose }) =>
+        templateSave.mutate({ name, settings: packSettings(draft, choose) })}>
+        <Form.Item name="name" label="Название нового шаблона" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
+        <Form.Item name="choose" valuePropName="checked">
+          <Checkbox>Выбирать теги при запуске</Checkbox>
         </Form.Item>
       </Form>
     </Modal>}
   </>;
-}
-
-export function QuizTemplateEditor({ options, onClose }: { options: TagOptions; onClose: () => void }) {
-  const [choice, setChoice] = useState<QuizTemplate | 'empty'>();
-  const templates = useQuery({
-    queryKey: ['quiz-templates'],
-    queryFn: ({ signal }) => request<QuizTemplate[]>('/quiz-templates', { signal }),
-  });
-  if (choice) return <Editor template={choice === 'empty' ? undefined : choice} options={options} onClose={onClose} />;
-  return <Modal open title="Выберите шаблон" onCancel={onClose} footer={null}>
-    <Failure error={templates.error} />
-    <Space orientation="vertical" style={{ width: '100%' }}>
-      <Button block onClick={() => setChoice('empty')}>Пустой</Button>
-      {templates.isPending && <Typography.Text type="secondary">Загружаем шаблоны…</Typography.Text>}
-      {templates.data?.map(template => <Button block key={template.id} onClick={() => setChoice(template)}>{template.name}</Button>)}
-    </Space>
-  </Modal>;
 }

@@ -59,7 +59,6 @@ function PackTags({ pack }: { pack: QuizPackSummary }) {
   const difficulty = pack.difficulty === 'easy' || pack.difficulty === 'hard' ? pack.difficulty : 'medium';
   return <span className="mq-tags">
     <Tag className="mq-difficulty" data-difficulty={difficulty}>{difficultyLabels[difficulty]}</Tag>
-    {pack.tags?.map((tag, index) => <Tag key={`${tag}-${index}`}>{tag}</Tag>)}
   </span>;
 }
 
