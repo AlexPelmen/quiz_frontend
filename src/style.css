@@ -63,10 +63,11 @@ details { margin-top: 12px; cursor: pointer; }
 .quiz-editor-group { margin-top: 12px; padding-top: 12px; border-top: 1px solid #eceef4; }
 .quiz-editor-group > h5.ant-typography { margin-bottom: 8px; }
 .quiz-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; align-items: start; }
+.quiz-package-header { margin-bottom: 12px; }
 .quiz-appearance { margin-bottom: 12px; }
+.quiz-appearance-toggle.ant-btn-link { padding-inline: 0; border-inline-width: 0; }
 .quiz-field { display: grid; min-width: 0; gap: 4px; color: #4c5267; }
 .quiz-field > .ant-input-number, .quiz-field > .ant-select { width: 100%; }
-.quiz-grow { flex: 1 1 115px; }
 .quiz-editor-choice.ant-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 44px; height: auto; margin-bottom: 4px; padding-block: 5px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .quiz-editor-choice.ant-btn small { font-size: 11px; }
 .quiz-selection-summary { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #f4f3fc; }

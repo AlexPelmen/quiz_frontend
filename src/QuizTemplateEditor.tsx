@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, App, Button, Checkbox, Flex, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Spin, Typography } from 'antd';
 import type { UploadFile } from 'antd';
-import { ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined, MinusOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request, save } from './api';
 import { PackCoverField } from './PackCoverField';
@@ -37,12 +37,47 @@ function RoundEditor({ round, selection, selections, difficulty, index, length, 
   round: Round; selection: Selection; selections: Selection[]; difficulty: string; index: number; length: number;
   change: (patch: Partial<Round>) => void; move: (offset: number) => void; duplicate: () => void; remove: () => void; editSelection: () => void;
 }) {
+  const [openQuestionFields, setOpenQuestionFields] = useState<string[]>([]);
+  const toggleQuestionField = (field: string) => setOpenQuestionFields(current =>
+    current.includes(field) ? current.filter(item => item !== field) : [...current, field]);
   const config = round.defaults;
   const changeConfig = (patch: Partial<QuestionSettings>) => change({ defaults: { ...config, ...patch } });
   const format = (Object.entries(formats).find(([, item]) =>
     item.ask === (config.ask ?? 'song') && item.answer === (config.answer ?? 'artist.name'))?.[0] ?? 'artist') as keyof typeof formats;
   const activeRule = rules.find(item => config[item.value])?.value;
   const mediaWithoutYear = format === 'photo';
+  const timeLabel = format === 'artist' || format === 'track' ? 'Отрывок' : 'Время на вопрос';
+  const questionFields = [
+    { key: 'difficulty', label: 'Сложность', control: <label className="quiz-field">Сложность раунда
+      <Select aria-label="Сложность раунда" value={config.difficulty ?? ''}
+        options={[{ value: '', label: `Как в пакете · ${difficultyLabels[difficulty]}` }, ...difficulties]}
+        onChange={value => changeConfig({ difficulty: value || undefined })} />
+    </label> },
+    { key: 'number', label: 'Количество вопросов', control: <label className="quiz-field">Количество вопросов
+      <InputNumber min={1} max={100} precision={0} value={round.question_num} onChange={value => value !== null && change({ question_num: value })} />
+    </label> },
+    { key: 'time', label: 'Время', control: <div className="quiz-editor-grid">
+      <label className="quiz-field">{timeLabel}, сек.
+        <InputNumber min={1} precision={0} value={config.timing?.guess ?? 30}
+          onChange={value => value !== null && changeConfig({ timing: { ...config.timing, guess: value } })} />
+      </label>
+      <label className="quiz-field">Дополнительное время, сек.
+        <InputNumber min={0} precision={0} value={config.timing?.last ?? 5}
+          onChange={value => changeConfig({ timing: { ...config.timing, last: value ?? undefined } })} />
+      </label>
+    </div> },
+    { key: 'tip', label: 'Подсказка', control: <label className="quiz-field">Подсказка
+      <Select aria-label="Подсказка" options={[{ value: 'none', label: 'Без подсказки' }, ...hints]} value={config.tip ?? 'none'}
+        onChange={tip => changeConfig({ tip })} />
+    </label> },
+    { key: 'rule', label: 'Правило', control: <label className="quiz-field">Правило
+      <Select aria-label="Правило" options={[{ value: '', label: 'Без правила' }, ...rules]} value={activeRule ?? ''}
+        onChange={value => changeConfig({ snake_rule: value === 'snake_rule', stairs_rule: value === 'stairs_rule', alphabet_rule: value === 'alphabet_rule' })} />
+    </label> },
+    { key: 'prompt', label: 'Текст', control: <label className="quiz-field">Текст вопроса
+      <Input.TextArea value={config.prompt ?? ''} autoSize={{ minRows: 2 }} onChange={event => changeConfig({ prompt: event.target.value })} />
+    </label> },
+  ];
   return <section className="quiz-editor-section" aria-label="Настройки выбранного раунда">
     <Flex className="quiz-editor-head" align="center" justify="space-between" wrap>
       <Typography.Title level={5}>Раунд {index + 1}</Typography.Title>
@@ -57,7 +92,9 @@ function RoundEditor({ round, selection, selections, difficulty, index, length, 
     </Flex>
     <div className="quiz-editor-grid">
       <label className="quiz-field">Название раунда<Input value={round.name} onChange={event => change({ name: event.target.value })} /></label>
-      <label className="quiz-field">Инструкция перед раундом<Input value={round.desc ?? ''} onChange={event => change({ desc: event.target.value })} /></label>
+      <label className="quiz-field">Инструкция перед раундом
+        <Input.TextArea value={round.desc ?? ''} autoSize={{ minRows: 2 }} onChange={event => change({ desc: event.target.value })} />
+      </label>
     </div>
     <div className="quiz-editor-group">
       <Typography.Title level={5}>Вопросы</Typography.Title>
@@ -69,43 +106,18 @@ function RoundEditor({ round, selection, selections, difficulty, index, length, 
               changeConfig({ ask, answer });
             }} />
         </label>
-        <label className="quiz-field">Сложность раунда
-          <Select aria-label="Сложность раунда" value={config.difficulty ?? ''}
-            options={[{ value: '', label: `Как в пакете · ${difficultyLabels[difficulty]}` }, ...difficulties]}
-            onChange={value => changeConfig({ difficulty: value || undefined })} />
-        </label>
-        <label className="quiz-field">Количество вопросов
-          <InputNumber min={1} max={100} precision={0} value={round.question_num} onChange={value => value !== null && change({ question_num: value })} />
-        </label>
-        <label className="quiz-field">{format === 'artist' || format === 'track' ? 'Отрывок, сек.' : 'На вопрос, сек.'}
-          <InputNumber min={1} precision={0} value={config.timing?.guess ?? 30}
-            onChange={value => value !== null && changeConfig({ timing: { ...config.timing, guess: value } })} />
-        </label>
-        {config.timing?.last !== undefined && <label className="quiz-field">Дополнительное время, сек.
-          <InputNumber min={0} precision={0} value={config.timing.last}
-            onChange={value => changeConfig({ timing: { ...config.timing, last: value ?? undefined } })} />
-        </label>}
-        {config.prompt !== undefined && <label className="quiz-field">Текст вопроса
-          <Input value={config.prompt} onChange={event => changeConfig({ prompt: event.target.value })} />
-        </label>}
-        {!!config.tip && config.tip !== 'none' && <Flex align="end" gap={4} wrap>
-          <label className="quiz-field quiz-grow">Подсказка<Select aria-label="Подсказка" options={hints} value={config.tip}
-            onChange={tip => changeConfig({ tip })} /></label>
-          <Button type="text" onClick={() => changeConfig({ tip: 'none' })}>Убрать подсказку</Button>
-        </Flex>}
-        {activeRule && <Flex align="end" gap={4} wrap>
-          <label className="quiz-field quiz-grow">Правило<Select aria-label="Правило" options={[...rules]} value={activeRule}
-            onChange={value => changeConfig({ snake_rule: value === 'snake_rule', stairs_rule: value === 'stairs_rule', alphabet_rule: value === 'alphabet_rule' })} /></label>
-          <Button type="text" onClick={() => changeConfig({ snake_rule: false, stairs_rule: false, alphabet_rule: false })}>Убрать правило</Button>
-        </Flex>}
       </div>
       <Space wrap className="quiz-inline-actions">
-        {(!config.tip || config.tip === 'none') && <Button type="link" icon={<PlusOutlined />} onClick={() => changeConfig({ tip: 'first_letter' })}>Подсказка</Button>}
-        {!activeRule && <Button type="link" icon={<PlusOutlined />} onClick={() => changeConfig({ snake_rule: true })}>Правило</Button>}
-        {config.timing?.last === undefined && <Button type="link" icon={<PlusOutlined />}
-          onClick={() => changeConfig({ timing: { ...config.timing, last: 5 } })}>Дополнительное время</Button>}
-        {config.prompt === undefined && <Button type="link" icon={<PlusOutlined />} onClick={() => changeConfig({ prompt: '' })}>Свой текст вопроса</Button>}
+        {questionFields.map(({ key, label }) => {
+          const expanded = openQuestionFields.includes(key);
+          return <Button key={key} type="link" icon={expanded ? <MinusOutlined /> : <PlusOutlined />}
+            aria-expanded={expanded} onClick={() => toggleQuestionField(key)}>{label}</Button>;
+        })}
       </Space>
+      {openQuestionFields.length > 0 && <div className="quiz-editor-grid quiz-inline-actions">
+        {questionFields.filter(field => openQuestionFields.includes(field.key)).map(field =>
+          <div key={field.key} style={field.key === 'time' ? { gridColumn: '1 / -1' } : undefined}>{field.control}</div>)}
+      </div>}
     </div>
     <div className="quiz-editor-group">
       <Flex className="quiz-editor-head" align="center" justify="space-between" wrap>
@@ -242,7 +254,16 @@ export function QuizTemplateEditor({ options, onClose, onCreated }: {
       void message.success('Шаблон сохранён');
     },
   });
-  const saving = generation.isPending || templateSave.isPending;
+  const templateDelete = useMutation({
+    mutationFn: (id: string) => save<void>(`/quiz-templates/${id}`, 'DELETE'),
+    onSuccess: (_, id) => {
+      setTemplate(current => current?.id === id ? undefined : current);
+      client.setQueryData<QuizTemplate[]>(['quiz-templates'], current => current?.filter(item => item.id !== id));
+      void client.invalidateQueries({ queryKey: ['quiz-templates'] });
+      void message.success('Шаблон удалён');
+    },
+  });
+  const saving = generation.isPending || templateSave.isPending || templateDelete.isPending;
 
   function open(source?: QuizTemplate, quick = false) {
     generation.reset();
@@ -272,7 +293,7 @@ export function QuizTemplateEditor({ options, onClose, onCreated }: {
   }
 
   if (list || !draft) return <Modal open onCancel={saving ? undefined : onClose} footer={null} title="Создать квиз-пакет" width={640}>
-    <Failure error={templates.error || generation.error} />
+    <Failure error={templates.error || generation.error || templateDelete.error} />
     <Space wrap>
       <Button icon={<PlusOutlined />} disabled={saving} onClick={() => open()}>С нуля</Button>
       {draft && <Button disabled={saving} onClick={() => setList(false)}>Вернуться к текущему пакету</Button>}
@@ -283,6 +304,11 @@ export function QuizTemplateEditor({ options, onClose, onCreated }: {
           <div className="muted">Раундов · {item.settings.rounds.length}{item.settings.choose_tags_on_launch ? ' · теги при запуске' : ''}</div>
         </div>
         <Space wrap>
+          <Popconfirm title={`Удалить шаблон «${item.name}»?`} okText="Удалить" cancelText="Отмена"
+            okButtonProps={{ danger: true }} onConfirm={() => templateDelete.mutateAsync(item.id)}>
+            <Button icon={<DeleteOutlined />} aria-label={`Удалить шаблон «${item.name}»`} disabled={saving}
+              loading={templateDelete.isPending && templateDelete.variables === item.id} />
+          </Popconfirm>
           <Button disabled={saving} onClick={() => open(item)}>Настроить</Button>
           <Button type="primary" loading={generation.isPending && generation.variables.settings.name === (item.settings.name?.trim() || item.name)}
             disabled={saving} onClick={() => open(item, true)}>Создать</Button>
@@ -347,12 +373,12 @@ export function QuizTemplateEditor({ options, onClose, onCreated }: {
       </Flex>}>
       <Failure error={generation.error || (!naming ? templateSave.error : null)} />
       {choosing ? <Alert showIcon type="info" title="Теги можно изменить для этого запуска. Сохранённый шаблон сохранит свои настройки." /> : <>
-        <div className="quiz-editor-grid">
+        <div className="quiz-editor-grid quiz-package-header">
           <label className="quiz-field">Название пакета<Input value={draft.name} onChange={event => change({ name: event.target.value })} /></label>
           <label className="quiz-field">Сложность пакета<Select aria-label="Сложность пакета" options={difficulties} value={draft.difficulty}
             onChange={difficulty => change({ difficulty })} /></label>
         </div>
-        <Button type="link" onClick={() => setDetails(!details)} aria-expanded={details}>
+        <Button className="quiz-appearance-toggle" type="link" onClick={() => setDetails(!details)} aria-expanded={details}>
           {details ? 'Свернуть оформление' : 'Обложка и описание'}
         </Button>
         {details && <div className="quiz-editor-grid quiz-appearance">
@@ -401,7 +427,7 @@ export function QuizTemplateEditor({ options, onClose, onCreated }: {
           </>}
         </aside>}
         {page === 'rounds' ?
-          <RoundEditor round={round} selection={selection} selections={draft.selections} difficulty={draft.difficulty}
+          <RoundEditor key={round.id} round={round} selection={selection} selections={draft.selections} difficulty={draft.difficulty}
             index={index} length={draft.rounds.length} change={changeRound} move={move}
             duplicate={() => {
               const rounds = [...draft.rounds];
