@@ -16,6 +16,8 @@ import { Storage } from './Storage';
 import { Profile, Users, useAuth } from './Auth';
 import { Feedback } from './Feedback';
 import { Analysis } from './Analysis';
+import { Blacklist } from './Blacklist';
+import { version as adminVersion } from '../package.json';
 
 const sections = [
   { key: 'profile', icon: <TeamOutlined />, label: 'Мой профиль' },
@@ -23,6 +25,7 @@ const sections = [
   { key: 'albums', icon: <DatabaseOutlined />, label: 'Альбомы' },
   { key: 'album-guessing', icon: <AppstoreOutlined />, label: 'Модерация обложек' },
   { key: 'tracks', icon: <CustomerServiceOutlined />, label: 'Треки' },
+  { key: 'blacklist', icon: <WarningOutlined />, label: 'Чёрный список' },
   { key: 'parsing', icon: <PlayCircleOutlined />, label: 'Парсинг' },
   { key: 'analysis', icon: <AppstoreOutlined />, label: 'Анализ' },
   { key: 'parsing-logs', icon: <CodeOutlined />, label: 'Журнал парсинга' },
@@ -45,7 +48,15 @@ export function App() {
   const section = sections.some(s => s.key === key && can(s.key)) ? key : sections.find(s => s.key !== 'profile' && can(s.key))?.key || 'profile';
   const isCatalog = section === 'artists' || section === 'albums' || section === 'tracks';
   useEffect(() => { const update = () => setRoute(currentRoute()); addEventListener('hashchange', update); return () => removeEventListener('hashchange', update); }, []);
-  const health = useQuery({ queryKey: ['ready'], queryFn: async () => { const r = await fetch('/ready'); if (!r.ok) throw new Error('API недоступен'); return r.json(); }, refetchInterval: 10000 });
+  const health = useQuery({
+    queryKey: ['ready'],
+    queryFn: async ({ signal }): Promise<{ status: string; version?: string }> => {
+      const response = await fetch('/ready', { signal });
+      if (!response.ok) throw new Error('API недоступен');
+      return response.json();
+    },
+    refetchInterval: 10000,
+  });
   const quota = useQuery({ queryKey: ['genius-quota'], queryFn: () => request<{ limit: number; remaining: number; reset_at: string; observed_at: string } | null>('/genius-quota'), refetchInterval: 10000, enabled: can('parsing') });
   const action = useAction();
   return <Layout className="app-layout">
@@ -60,12 +71,15 @@ export function App() {
         <Tag color={quota.data && quota.data.remaining === 0 ? 'warning' : 'purple'}>Genius: {quota.data ? `${quota.data.remaining.toLocaleString('ru-RU')} / ${quota.data.limit.toLocaleString('ru-RU')}` : 'нет данных'}</Tag>
       </Tooltip><Button size="small" icon={<ReloadOutlined />} aria-label="Проверить лимит Genius" loading={action.isPending} onClick={() => action.mutate({ path: '/genius-quota/refresh' })} /></>}
       <Button href="#profile">{user.name}</Button><Button onClick={logout}>Выйти</Button>
-      <Tag color={health.isSuccess ? 'success' : 'error'}>{health.isSuccess ? 'Сервис подключён' : 'Нет связи с API'}</Tag></Space></Layout.Header>
+      <Tag color={health.isSuccess ? 'success' : 'error'}>{health.isSuccess ? 'Сервис подключён' : 'Нет связи с API'}</Tag>
+      <span className="app-versions">Админка {adminVersion} · API {health.data?.version ?? '—'}</span>
+    </Space></Layout.Header>
       <Layout.Content className="content">
         {health.error && <Alert className="connection-error" type="error" showIcon title="Нет соединения с сервером" description="Проверьте запуск backend и PostgreSQL. Повторная проверка выполняется автоматически." />}
         {isCatalog ? <Catalog key={section} resource={section} search={search} />
           : section === 'album-guessing' ? <AlbumGuessing />
           : section === 'analysis' ? <Analysis />
+          : section === 'blacklist' ? <Blacklist />
           : section === 'parsing-logs' ? <ParsingLogs search={search} />
           : section === 'parsing' ? <Parsing /> : section === 'parsing-errors' ? <ParsingErrors /> : section === 'downloads' ? <Downloads /> : section === 'storage' ? <Storage /> : section === 'packs' ? <Packs /> : section === 'question-feedback' ? <Feedback /> : section === 'tags' ? <Tags /> : section === 'settings' ? <Settings /> : section === 'users' ? <Users /> : section === 'profile' ? <Profile /> : section === 'system-logs' ? <SystemLogs /> : <Console />}
       </Layout.Content><Layout.Footer className="footer">Music Quiz · От каталога исполнителей до готового раунда</Layout.Footer>

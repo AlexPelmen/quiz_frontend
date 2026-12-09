@@ -32,10 +32,12 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
   const tags = useTags();
   const tagOptions = tags.data?.map(tag => ({ value: tag.name, label: tag.name }));
 
-  const updateRoute = (values: Record<string, string | undefined>) => {
-    for (const [key, value] of Object.entries({ page: undefined, ...values })) {
-      if (value) params.set(key, value);
-      else params.delete(key);
+  const updateRoute = (values: Record<string, string | string[] | undefined>) => {
+    params.delete('page');
+    for (const [key, value] of Object.entries(values)) {
+      params.delete(key);
+      if (Array.isArray(value)) value.forEach(item => params.append(key, item));
+      else if (value) params.set(key, value);
     }
     const next = params.toString();
     location.assign(next ? `#${resource}?${next}` : `#${resource}`);
@@ -177,6 +179,9 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
         {resource === 'artists' ?
           <Select aria-label="Фильтр по тегу" placeholder="Фильтр по тегу" value={params.get('tag') || undefined} allowClear showSearch={{ optionFilterProp: 'label' }} options={tagOptions} onChange={value => updateRoute({ tag: value })} />
         : <Select aria-label="Поиск по исполнителю" placeholder="Поиск по исполнителю" value={artistID} loading={artists.isPending} showSearch={{ optionFilterProp: 'label' }} allowClear options={artistOptions} onChange={value => updateRoute({ artist_id: value })} />}
+        {resource !== 'artists' && <Select aria-label="Фильтр по тегам" placeholder="Фильтр по тегам"
+          mode="multiple" value={params.getAll('tag')} allowClear showSearch={{ optionFilterProp: 'label' }}
+          options={tagOptions} loading={tags.isPending} onChange={value => updateRoute({ tag: value })} />}
         <Select aria-label="Статус каталога" placeholder="Все статусы каталога" value={params.get('status') || undefined}
           allowClear options={(resource === 'artists' ? ['created', 'processing', 'parsed', 'partial', 'error', 'errored', 'manual'] : ['parsed', 'partial', 'error', 'manual'])
             .map(value => ({ value, label: statusLabel(value) }))}

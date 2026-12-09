@@ -1,10 +1,11 @@
-import { Alert, Button, Descriptions, Drawer, Space, Spin, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Descriptions, Drawer, Popconfirm, Space, Spin, Table, Tag, Typography } from 'antd';
 import type { DescriptionsProps } from 'antd';
 import { EditOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import Papa from 'papaparse';
 import { date, Entity, fileURL, request, formatCount, guessRate } from './api';
-import { Failure, Status } from './shared';
+import { useAuth } from './Auth';
+import { Failure, Status, useAction } from './shared';
 
 export const missingFieldLabels: Record<string, string> = {
   full_name: 'Полное название', country: 'Страна', artists: 'Состав', logo: 'Логотип', albums: 'Альбомы', tracks: 'Треки',
@@ -21,12 +22,24 @@ export function CatalogDetail({ resource, id, onClose, onEdit }: {
   onEdit: (row: Entity) => void;
 }) {
   const detail = useEntity(resource, id);
+  const { can } = useAuth();
+  const action = useAction();
   const row = detail.data;
 
   return <Drawer title={row?.name || 'Карточка каталога'} open onClose={onClose} size="large"
     extra={row && <Button icon={<EditOutlined />} onClick={() => onEdit(row)}>Изменить</Button>}>
-    <Failure error={detail.error} />
+    <Failure error={detail.error || action.error} />
     {detail.isPending && <Spin />}
+    {row && can('blacklist') && <div className="catalog-blacklist-action">
+      <Popconfirm title="Добавить в чёрный список?"
+        description={resource === 'tracks'
+          ? 'Трек удалится из каталога, а связанные вопросы будут помечены удалёнными.'
+          : 'Парсер будет пропускать эту запись.'}
+        okText="Добавить" onConfirm={() => action.mutateAsync({ path: `/blacklist/${resource}/${id}`, method: 'POST' })
+          .then(() => onClose())}>
+        <Button danger loading={action.isPending}>Добавить в чёрный список</Button>
+      </Popconfirm>
+    </div>}
     {row && <CatalogRecord resource={resource} row={row} />}
   </Drawer>;
 }

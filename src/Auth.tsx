@@ -59,7 +59,7 @@ export function AuthGate({ children, player }: { children: ReactNode; player: bo
 
 const permissions = [
   ['artists','Исполнители'], ['albums','Альбомы'], ['tracks','Треки'], ['album-guessing','Модерация обложек'],
-  ['parsing','Парсинг'], ['analysis','Анализ'], ['parsing-logs','Журнал парсинга'], ['parsing-errors','Ошибки парсинга'],
+  ['parsing','Парсинг'], ['analysis','Анализ'], ['blacklist','Чёрный список'], ['parsing-logs','Журнал парсинга'], ['parsing-errors','Ошибки парсинга'],
   ['question-feedback','Обратная связь'], ['downloads','Загрузки'], ['storage','Файловое хранилище'], ['packs','Квиз-пакеты'], ['tags','Теги'], ['settings','Настройки'], ['console','API-консоль'], ['users','Пользователи'],
 ].map(([value,label]) => ({ value,label }));
 
