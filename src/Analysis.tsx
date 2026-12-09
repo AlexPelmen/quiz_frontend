@@ -1,6 +1,7 @@
 import { Alert, App, Button, Card, Flex, Form, InputNumber, Select, Space, Spin, Typography } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { date, formatCount, request, save } from './api';
+import { PopularityAnalysis } from './PopularityAnalysis';
 import { Failure, PageTitle, Status } from './shared';
 import { useTags, type TagOption } from './Tags';
 
@@ -109,11 +110,13 @@ export function Analysis() {
     },
   });
   return <>
-    <PageTitle title="Анализ" subtitle="Пересчёт целей по сохранённым правилам. Импорт треков и альбомов запускается в разделе «Парсинг».">
+    <PageTitle title="Анализ" subtitle="Популярность каталога и цели импорта.">
       <Button type="primary" disabled={busy || runs.isPending} loading={start.isPending} onClick={() => start.mutate()}>
         Запустить анализ
       </Button>
     </PageTitle>
+    <Failure error={tags.error} />
+    <PopularityAnalysis tags={tags.data ?? []} tagsLoading={tags.isPending} />
     <Failure error={runs.error || start.error} />
     <Card size="small" title="Последний запуск" style={{ marginBottom: 16 }} loading={runs.isPending}>
       {latest ? <Flex vertical gap="small">
@@ -122,7 +125,7 @@ export function Analysis() {
         {latest.error && <Alert showIcon type="error" title={latest.error} />}
       </Flex> : <Typography.Text type="secondary">Анализ ещё не запускался</Typography.Text>}
     </Card>
-    <Failure error={rules.error || tags.error} />
+    <Failure error={rules.error} />
     {(rules.isPending || tags.isPending) && <Spin />}
     {rules.data && tags.data && <RulesForm settings={rules.data} tags={tags.data} />}
   </>;
