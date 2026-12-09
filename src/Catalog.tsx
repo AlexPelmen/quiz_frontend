@@ -77,7 +77,7 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
   const startEdit = (row: Entity | 'new') => {
     action.reset();
     form.resetFields();
-    form.setFieldsValue(row === 'new' ? { excluded_from_quiz: false, tags: [] } : row);
+    form.setFieldsValue(row === 'new' ? { excluded_from_quiz: false } : row);
     setEditing(row);
   };
   const submit = (values: Record<string, unknown>) => {
@@ -211,7 +211,11 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
         })]}><Input maxLength={1000} /></Form.Item>
         <Form.Item name="yt_plays" label="Прослушивания YouTube Music"><InputNumber min={0} max={Number.MAX_SAFE_INTEGER} precision={0} /></Form.Item>
         <Form.Item name="excluded_from_quiz" valuePropName="checked"><Checkbox>Исключить из квиза</Checkbox></Form.Item>
-        <Form.Item name="tags" label="Теги" extra="Управление списком — в разделе «Теги»"><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={tagOptions} loading={tags.isPending} disabled={tags.isError} /></Form.Item>
+        <Form.Item name="tags" label="Теги" extra={resource !== 'artists' && editing === 'new'
+          ? 'Если не менять поле, запись получит теги исполнителя.' : 'Управление списком — в разделе «Теги»'}>
+          <Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={tagOptions}
+            loading={tags.isPending} disabled={tags.isError} />
+        </Form.Item>
         {resource === 'artists' ? <>
           <Form.Item name="full_name" label="Полное название"><Input /></Form.Item>
           <Form.Item name="yt_music_url" label="Ссылка на YT Music" extra={editing !== 'new' && editing?.yt_music_id ? 'ID исполнителя уже сохранён.' : 'Ссылка на страницу исполнителя; ID определится при парсинге.'}>

@@ -1,5 +1,6 @@
 .popularity-card { margin-bottom: 16px; }
 .popularity-filters { display: grid; grid-template-columns: minmax(120px, 150px) minmax(0, 1fr) 100px; gap: 12px; }
+.popularity-filters-artist { grid-template-columns: minmax(120px, 150px) minmax(140px, 170px) minmax(0, 1fr) 100px; }
 .popularity-filters .ant-form-item { margin-bottom: 12px; }
 .popularity-filters .ant-input-number { width: 100%; }
 .popularity-loading { min-height: 220px; }
@@ -47,6 +48,6 @@
 .popularity-ranks span:first-child:not(:only-child) { transform: none; }
 .popularity-rank-label { grid-column: 2; text-align: center; }
 @media (max-width: 600px) {
-  .popularity-filters { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .popularity-filters, .popularity-filters-artist { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .popularity-filters .ant-input-number { width: 100px; max-width: 100%; }
 }
