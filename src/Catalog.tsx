@@ -166,10 +166,17 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
     <Failure error={query.error || count.error || artists.error || albums.error || tags.error || (!editing ? action.error : null)} />
     <div className="panel">
       <div className="toolbar catalog-filters">
-        {resource === 'artists' ? <>
-          <Input.Search key={`name:${params.get('name')}`} defaultValue={params.get('name') || ''} aria-label="Поиск исполнителя по названию" placeholder="Поиск по названию" allowClear onSearch={value => updateRoute({ name: value.trim() })} />
+        {resource !== 'albums' && <Input.Search
+          key={`name:${params.get('name')}`}
+          defaultValue={params.get('name') || ''}
+          aria-label={resource === 'tracks' ? 'Поиск трека по названию' : 'Поиск исполнителя по названию'}
+          placeholder="Поиск по названию"
+          allowClear
+          onSearch={value => updateRoute({ name: value.trim() })}
+        />}
+        {resource === 'artists' ?
           <Select aria-label="Фильтр по тегу" placeholder="Фильтр по тегу" value={params.get('tag') || undefined} allowClear showSearch={{ optionFilterProp: 'label' }} options={tagOptions} onChange={value => updateRoute({ tag: value })} />
-        </> : <Select aria-label="Поиск по исполнителю" placeholder="Поиск по исполнителю" value={artistID} loading={artists.isPending} showSearch={{ optionFilterProp: 'label' }} allowClear options={artistOptions} onChange={value => updateRoute({ artist_id: value })} />}
+        : <Select aria-label="Поиск по исполнителю" placeholder="Поиск по исполнителю" value={artistID} loading={artists.isPending} showSearch={{ optionFilterProp: 'label' }} allowClear options={artistOptions} onChange={value => updateRoute({ artist_id: value })} />}
         <Select aria-label="Статус каталога" placeholder="Все статусы каталога" value={params.get('status') || undefined}
           allowClear options={(resource === 'artists' ? ['created', 'processing', 'parsed', 'partial', 'error', 'errored', 'manual'] : ['parsed', 'partial', 'error', 'manual'])
             .map(value => ({ value, label: statusLabel(value) }))}
