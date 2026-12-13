@@ -223,7 +223,7 @@ export function Catalog({ resource, search }: { resource: CatalogResource; searc
         </Form.Item>
         {resource === 'artists' ? <>
           <Form.Item name="full_name" label="Полное название"><Input /></Form.Item>
-          <Form.Item name="yt_music_url" label="Ссылка на YT Music" extra={editing !== 'new' && editing?.yt_music_id ? 'ID исполнителя уже сохранён.' : 'Ссылка на страницу исполнителя; ID определится при парсинге.'}>
+          <Form.Item name="yt_music_url" label="Ссылка на канал YouTube" extra={editing !== 'new' && editing?.yt_music_id ? 'ID исполнителя уже сохранён.' : 'Поддерживаются ссылки на каналы YouTube и YouTube Music.'}>
             <Input placeholder="https://music.youtube.com/@artist" disabled={editing !== 'new' && !!editing?.yt_music_id} />
           </Form.Item>
           <Form.Item name="country" label="Страна"><Input /></Form.Item>

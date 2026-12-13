@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, App, Button, Input, Modal, Progress, Select, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
-import { save } from './api';
+import { saveArtistListEntry } from './api';
 import { parseArtistList, type ArtistListError } from './artistList';
 import { useTags } from './Tags';
 
@@ -10,30 +10,37 @@ export function AddArtistList() {
   const [value, setValue] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [errors, setErrors] = useState<ArtistListError[]>([]);
-  const [created, setCreated] = useState(0);
+  const [result, setResult] = useState<{ added: number; included: number } | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [running, setRunning] = useState(false);
   const { message } = App.useApp();
   const client = useQueryClient();
   const tags = useTags();
 
-  const close = () => { setOpen(false); setValue(''); setSelectedTags([]); setErrors([]); setCreated(0); setProgress(null); };
+  const close = () => { setOpen(false); setValue(''); setSelectedTags([]); setErrors([]); setResult(null); setProgress(null); };
   const submit = async () => {
     if (running) return;
     const parsed = parseArtistList(value);
-    setErrors(parsed.errors);
-    setCreated(0);
-    if (parsed.errors.length) return;
+    setResult(null);
+    if (!parsed.entries.length) {
+      setErrors(parsed.errors);
+      return;
+    }
+    setErrors([]);
     setRunning(true);
     setProgress({ done: 0, total: parsed.entries.length });
-    const failures: ArtistListError[] = [];
+    const failures = [...parsed.errors];
     let added = 0;
+    let included = 0;
     for (const [index, entry] of parsed.entries.entries()) {
       try {
-        await save('/artists', 'POST', { ...entry.body, tags: selectedTags, include_existing: true });
-        added++;
+        if (await saveArtistListEntry(entry.body, selectedTags)) {
+          added++;
+        } else {
+          included++;
+        }
       } catch (error) {
-        failures.push({ input: entry.original, message: error instanceof Error ? error.message : 'Не удалось создать запись.' });
+        failures.push({ input: entry.original, position: entry.position, message: error instanceof Error ? error.message : 'Не удалось создать запись.' });
       }
       setProgress({ done: index + 1, total: parsed.entries.length });
     }
@@ -43,9 +50,10 @@ export function AddArtistList() {
     setProgress(null);
     if (!failures.length) {
       close();
-      void message.success(`Добавлено или включено в квиз: ${added}`);
+      void message.success(summary(added, included));
     } else {
-      setCreated(added);
+      failures.sort((a, b) => a.position - b.position);
+      setResult({ added, included });
       setErrors(failures);
       setValue(failures.map(item => item.input).join('\n'));
     }
@@ -59,11 +67,12 @@ export function AddArtistList() {
       <Typography.Paragraph>Введите имена исполнителей или ссылки на их каналы YouTube / YouTube Music.
         Разделяйте записи новой строкой, запятой, точкой с запятой, вертикальной чертой или табуляцией.
         В именах запятые и точки с запятой считаются разделителями.</Typography.Paragraph>
-      <Typography.Paragraph type="secondary">Поддерживаются ссылки на страницы /@имя и /channel/UC…; ссылки на отдельные видео не подходят.
-        Найденные исполнители включаются в квиз. Парсинг запускается отдельно.</Typography.Paragraph>
-      {created > 0 && <Alert type="success" showIcon title={`Добавлено или включено в квиз: ${created}`} description="В поле оставлены записи, которые не удалось добавить." style={{ marginBottom: 12 }} />}
-      {errors.length > 0 && <Alert type="error" showIcon title="Проверьте список" description={<ul className="artist-list-errors">{errors.map((item, i) =>
-        <li key={`${item.input}-${i}`}>{item.input && <strong>{item.input}: </strong>}{item.message}</li>)}</ul>} style={{ marginBottom: 12 }} />}
+      <Typography.Paragraph type="secondary">Поддерживаются ссылки на каналы в формате /@имя и /channel/UC….
+        Повторные ссылки пропускаются. Добавление по имени включает найденного исполнителя в квиз.</Typography.Paragraph>
+      {result && <Alert type="info" showIcon title={summary(result.added, result.included)} style={{ marginBottom: 12 }} />}
+      {errors.length > 0 && <Alert type="error" showIcon title={result ? `Пропущено строк: ${errors.length}` : 'Проверьте список'}
+        description={<ul className="artist-list-errors">{errors.map(item =>
+          <li key={item.position}>{item.input && <strong>{item.input} — </strong>}{item.message}</li>)}</ul>} style={{ marginBottom: 12 }} />}
       <Input.TextArea aria-label="Имена или ссылки исполнителей" value={value} disabled={running} autoSize={{ minRows: 7, maxRows: 15 }}
         placeholder={'Vampire Weekend\nThe Fray\nhttps://www.youtube.com/@artist'} onChange={event => setValue(event.target.value)} />
       <div style={{ marginTop: 16 }}>
@@ -78,4 +87,8 @@ export function AddArtistList() {
         format={() => `${progress.done} / ${progress.total}`} />}
     </Modal>
   </>;
+}
+
+function summary(added: number, included: number) {
+  return included ? `Добавлено карточек: ${added}. Включено в квиз по имени: ${included}` : `Добавлено карточек: ${added}`;
 }

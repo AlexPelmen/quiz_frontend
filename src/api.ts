@@ -65,6 +65,15 @@ export function save<T>(path: string, method: string, body?: unknown) {
   return request<T>(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 
+export async function saveArtistListEntry(body: { name: string } | { yt_music_url: string }, tags: string[]) {
+  const response = await apiResponse('/api/v1/artists', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, tags, include_existing: 'name' in body }),
+  });
+  return response.status === 201;
+}
+
 export const fileURL = (id: string) => `/api/v1/downloads/${encodeURIComponent(id)}/file`;
 export const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 export const date = (value: unknown) => value ? new Date(String(value)).toLocaleString('ru-RU') : '—';
